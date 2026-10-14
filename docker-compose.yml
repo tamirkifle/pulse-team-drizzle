@@ -1,0 +1,145 @@
+# Pulse - Team Drizzle
+#
+#   docker compose up -d                      core: emulator + kafka + topics
+#   docker compose --profile tools up -d      core + the operator console
+#   docker compose down -v                    stop and remove volumes
+#
+# Memory ceilings are deliberate. Docker Desktop allocates its own limit,
+# separate from host RAM (check: docker info --format '{{.MemTotal}}').
+# Measured 2026-10-09 on an 8 GB laptop: Docker had only 3.83 GB to give.
+
+name: pulse
+
+networks:
+  pulse:
+    driver: bridge
+
+volumes:
+  kafka-data:
+  control-record:
+
+services:
+
+  # ---------------------------------------------------------------- source
+  # Mentor-owned black box, vendored unmodified in ./emulator so a fresh clone
+  # runs with no extra setup. CI verifies it against emulator/CHECKSUMS.sha256.
+  # Do not edit anything in that folder - see emulator/VENDORED.md.
+  emulator:
+    build:
+      context: ./emulator
+      dockerfile: Dockerfile
+    image: pulse-emulator:v1
+    container_name: pulse-emulator
+    command: >
+      python emulator.py
+      --host 0.0.0.0
+      --profile ${EMULATOR_PROFILE:-normal-10}
+      --seed ${EMULATOR_SEED:-42}
+      --control-record /control/control-record.jsonl
+    ports:
+      - "${EMULATOR_DATA_PORT:-9000}:9000"
+      - "${EMULATOR_CONTROL_PORT:-9001}:9001"
+    volumes:
+      - control-record:/control
+    networks: [pulse]
+    mem_limit: 256m
+    cpus: 1.0
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:9001/status',timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  # ----------------------------------------------------------------- log
+  kafka:
+    image: apache/kafka:3.9.0          # multi-arch: works on Apple silicon and x86
+    container_name: pulse-kafka
+    ports:
+      - "${KAFKA_PORT:-9092}:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: ${KAFKA_HEAP:--Xmx512m -Xms512m}
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    networks: [pulse]
+    mem_limit: 1g
+    cpus: 2.0
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
+
+  # One-shot. Creates the four topics, then exits 0.
+  topics:
+    image: apache/kafka:3.9.0
+    container_name: pulse-topics
+    depends_on:
+      kafka: { condition: service_healthy }
+    volumes:
+      - ./infra/kafka/create-topics.sh:/create-topics.sh:ro
+    entrypoint: ["/bin/bash", "/create-topics.sh"]
+    networks: [pulse]
+    mem_limit: 256m
+    restart: "no"
+
+  # ------------------------------------------------------------- ingestion
+  # Placeholder so the Ingestion pod has somewhere to build. Reads the TCP
+  # stream and produces raw lines to raw-events. Does no parsing on purpose:
+  # a thin reader cannot fall behind and be silently evicted.
+  connector:
+    build:
+      context: ./src/ingestion
+      dockerfile: Dockerfile
+    image: pulse-connector:dev
+    container_name: pulse-connector
+    depends_on:
+      emulator: { condition: service_healthy }
+      topics:   { condition: service_completed_successfully }
+    environment:
+      EMULATOR_HOST: emulator
+      EMULATOR_DATA_PORT: "9000"
+      EMULATOR_CONTROL_PORT: "9001"
+      KAFKA_BOOTSTRAP: kafka:9092
+      RAW_TOPIC: raw-events
+      LEDGER_TOPIC: ingest-ledger
+    networks: [pulse]
+    mem_limit: 256m
+    cpus: 1.0
+    restart: unless-stopped
+
+  # ------------------------------------------------------------------ tools
+  # Operator harness, NOT part of the delivered pipeline. It is a second
+  # direct reader of port 9000, which costs throughput (measured: -1 % at
+  # 200 ev/s, -40 % near the ceiling), so it never starts by default.
+  console:
+    profiles: ["tools"]
+    build:
+      context: ./src/tools/pulse-console
+      dockerfile: Dockerfile
+    image: pulse-console:dev
+    container_name: pulse-console
+    depends_on:
+      emulator: { condition: service_healthy }
+    command: ["python", "console.py", "--emulator-host", "emulator", "--port", "8080"]
+    ports:
+      - "${CONSOLE_PORT:-8080}:8080"
+    networks: [pulse]
+    mem_limit: 256m
+    restart: unless-stopped

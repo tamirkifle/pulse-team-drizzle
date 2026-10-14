@@ -1,0 +1,787 @@
+{
+  "result": {
+    "profile": "soak-200",
+    "devices_seen": 200,
+    "wall_s": 29.99,
+    "received": 4800,
+    "throughput_ev_s": 160.0,
+    "emulator_events_emitted": 59587,
+    "classification": {
+      "valid": 4780,
+      "malformed": 9,
+      "schema_drift": 0,
+      "out_of_range": 11,
+      "missing_fields": 0
+    },
+    "pct_not_trustworthy": 0.42,
+    "pct_schema_drift": 0.0,
+    "seq_gap_total_missing": 9,
+    "seq_gap_devices": 9,
+    "out_of_order_events": 0,
+    "lag_s": {
+      "p50": 0.001,
+      "p95": 0.001,
+      "max": 0.005
+    },
+    "disconnect": null,
+    "control_record_entries": 29,
+    "control_record_anomalies": [
+      {
+        "ts": "2026-10-06T01:14:36.390Z",
+        "kind": "anomaly",
+        "scenario": "schema-change",
+        "anomaly_id": "a-0005",
+        "details": {
+          "window_s": 15.0,
+          "mapping": {
+            "hr_bpm": "heart_rate_bpm",
+            "spo2": "spo2_pct"
+          },
+          "note": "new field names appear, old ones dropped; reverts automatically when the window ends"
+        }
+      },
+      {
+        "ts": "2026-10-06T01:14:52.135Z",
+        "kind": "anomaly",
+        "scenario": "schema-change",
+        "anomaly_id": "a-0006",
+        "details": {
+          "event": "schema_reverted",
+          "note": "field names restored to the documented schema"
+        }
+      },
+      {
+        "ts": "2026-10-06T01:17:05.527Z",
+        "kind": "anomaly",
+        "scenario": "corrupt",
+        "anomaly_id": "a-0009",
+        "details": {
+          "count": 20,
+          "mode": "mixed",
+          "note": "corrupt line replaces the device's normal event for that tick"
+        }
+      },
+      {
+        "ts": "2026-10-06T01:17:05.540Z",
+        "kind": "anomaly",
+        "scenario": "corrupt",
+        "anomaly_id": "a-0010",
+        "details": {
+          "mode": "malformed",
+          "device_id": "pulse-dev-050",
+          "seq_replaced": 281,
+          "note": "line is not valid JSON or is truncated"
+        }
+      },
+      {
+        "ts": "2026-10-06T01:17:05.540Z",
+        "kind": "anomaly",
+        "scenario": "corrupt",
+        "anomaly_id": "a-0011",
+        "details": {
+          "mode": "out_of_range",
+          "device_id": "pulse-dev-051",
+          "seq_replaced": 281,
+          "field": "heart_rate_bpm",
+          "value": -50,
+          "note": "valid JSON but physiologically impossible value"
+        }
+      },
+      {
+        "ts": "2026-10-06T01:17:05.540Z",
+        "kind": "anomaly",
+        "scenario": "corrupt",
+        "anomaly_id": "a-0012",
+        "details": {
+          "mode": "out_of_range",
+          "device_id": "pulse-dev-052",
+          "seq_replaced": 281,
+          "field": "battery_pct",
+          "value": 1000000000.0,
+          "note": "valid JSON but physiologically impossible value"
+        }
+      },
+      {
+        "ts": "2026-10-06T01:17:05.566Z",
+        "kind": "anomaly",
+        "scenario": "corrupt",
+        "anomaly_id": "a-0013",
+        "details": {
+          "mode": "out_of_range",
+          "device_id": "pulse-dev-057",
+          "seq_replaced": 281,
+          "field": "heart_rate_bpm",
+          "value": -50,
+          "note": "valid JSON but physiologically impossible value"
+        }
+      },
+      {
+        "ts": "2026-10-06T01:17:05.579Z",
+        "kind": "anomaly",
+        "scenario": "corrupt",
+        "anomaly_id": "a-0014",
+        "details": {
+          "mode": "out_of_range",
+          "device_id": "pulse-dev-060",
+          "seq_replaced": 281,
+          "field": "battery_pct",
+          "value": 1000000000.0,
+          "note": "valid JSON but physiologically impossible value"
+        }
+      },
+      {
+        "ts": "2026-10-06T01:17:05.598Z",
+        "kind": "anomaly",
+        "scenario": "corrupt",
+        "anomaly_id": "a-0015",
+        "details": {
+          "mode": "out_of_range",
+          "device_id": "pulse-dev-064",
+          "seq_replaced": 281,
+          "field": "battery_pct",
+          "value": 9999,
+          "note": "valid JSON but physiologically impossible value"
+        }
+      },
+      {
+        "ts": "2026-10-06T01:17:05.611Z",
+        "kind": "anomaly",
+        "scenario": "corrupt",
+        "anomaly_id": "a-0016",
+        "details": {
+          "mode": "out_of_range",
+          "device_id": "pulse-dev-067",
+          "seq_replaced": 281,
+          "field": "battery_pct",
+          "value": 9999,
+          "note": "valid JSON but physiologically impossible value"
+        }
+      },
+      {
+        "ts": "2026-10-06T01:17:05.630Z",
+        "kind": "anomaly",
+        "scenario": "corrupt",
+        "anomaly_id": "a-0017",
+        "details": {
+          "mode": "out_of_range",
+          "device_id": "pulse-dev-071",
+          "seq_replaced": 281,
+          "field": "heart_rate_bpm",
+          "value": 9999,
+          "note": "valid JSON but physiologically impossible value"
+        }
+      },
+      {
+        "ts": "2026-10-06T01:17:05.636Z",
+        "kind": "anomaly",
+        "scenario": "corrupt",
+        "anomaly_id": "a-0018",
+        "details": {
+          "mode": "out_of_range",
+          "device_id": "pulse-dev-073",
+          "seq_replaced": 281,
+          "field": "heart_rate_bpm",
+          "value": 1000000000.0,
+          "note": "valid JSON but physiologically impossible value"
+        }
+      },
+      {
+        "ts": "2026-10-06T01:17:05.649Z",
+        "kind": "anomaly",
+        "scenario": "corrupt",
+        "anomaly_id": "a-0019",
+        "details": {
+          "mode": "malformed",
+          "device_id": "pulse-dev-076",
+          "seq_replaced": 281,
+          "note": "line is not valid JSON or is truncated"
+        }
+      },
+      {
+        "ts": "2026-10-06T01:17:05.669Z",
+        "kind": "anomaly",
+        "scenario": "corrupt",
+        "anomaly_id": "a-0020",
+        "details": {
+          "mode": "malformed",
+          "device_id": "pulse-dev-080",
+          "seq_replaced": 281,
+          "note": "line is not valid JSON or is truncated"
+        }
+      },
+      {
+        "ts": "2026-10-06T01:17:05.701Z",
+        "kind": "anomaly",
+        "scenario": "corrupt",
+        "anomaly_id": "a-0021",
+        "details": {
+          "mode": "out_of_range",
+          "device_id": "pulse-dev-086",
+          "seq_replaced": 281,
+          "field": "heart_rate_bpm",
+          "value": 9999,
+          "note": "valid JSON but physiologically impossible value"
+        }
+      },
+      {
+        "ts": "2026-10-06T01:17:05.701Z",
+        "kind": "anomaly",
+        "scenario": "corrupt",
+        "anomaly_id": "a-0022",
+        "details": {
+          "mode": "malformed",
+          "device_id": "pulse-dev-087",
+          "seq_replaced": 281,
+          "note": "line is not valid JSON or is truncated"
+        }
+      },
+      {
+        "ts": "2026-10-06T01:17:05.708Z",
+        "kind": "anomaly",
+        "scenario": "corrupt",
+        "anomaly_id": "a-0023",
+        "details": {
+          "mode": "malformed",
+          "device_id": "pulse-dev-089",
+          "seq_replaced": 281,
+          "note": "line is not valid JSON or is truncated"
+        }
+      },
+      {
+        "ts": "2026-10-06T01:17:05.709Z",
+        "kind": "anomaly",
+        "scenario": "corrupt",
+        "anomaly_id": "a-0024",
+        "details": {
+          "mode": "out_of_range",
+          "device_id": "pulse-dev-090",
+          "seq_replaced": 281,
+          "field": "heart_rate_bpm",
+          "value": 9999,
+          "note": "valid JSON but physiologically impossible value"
+        }
+      },
+      {
+        "ts": "2026-10-06T01:17:05.747Z",
+        "kind": "anomaly",
+        "scenario": "corrupt",
+        "anomaly_id": "a-0025",
+        "details": {
+          "mode": "out_of_range",
+          "device_id": "pulse-dev-097",
+          "seq_replaced": 281,
+          "field": "spo2_pct",
+          "value": -50,
+          "note": "valid JSON but physiologically impossible value"
+        }
+      },
+      {
+        "ts": "2026-10-06T01:17:05.747Z",
+        "kind": "anomaly",
+        "scenario": "corrupt",
+        "anomaly_id": "a-0026",
+        "details": {
+          "mode": "malformed",
+          "device_id": "pulse-dev-098",
+          "seq_replaced": 281,
+          "note": "line is not valid JSON or is truncated"
+        }
+      },
+      {
+        "ts": "2026-10-06T01:17:05.772Z",
+        "kind": "anomaly",
+        "scenario": "corrupt",
+        "anomaly_id": "a-0027",
+        "details": {
+          "mode": "malformed",
+          "device_id": "pulse-dev-103",
+          "seq_replaced": 281,
+          "note": "line is not valid JSON or is truncated"
+        }
+      },
+      {
+        "ts": "2026-10-06T01:17:05.772Z",
+        "kind": "anomaly",
+        "scenario": "corrupt",
+        "anomaly_id": "a-0028",
+        "details": {
+          "mode": "malformed",
+          "device_id": "pulse-dev-104",
+          "seq_replaced": 281,
+          "note": "line is not valid JSON or is truncated"
+        }
+      },
+      {
+        "ts": "2026-10-06T01:17:05.785Z",
+        "kind": "anomaly",
+        "scenario": "corrupt",
+        "anomaly_id": "a-0029",
+        "details": {
+          "mode": "malformed",
+          "device_id": "pulse-dev-107",
+          "seq_replaced": 281,
+          "note": "line is not valid JSON or is truncated"
+        }
+      }
+    ],
+    "gap_sample": [
+      {
+        "device": "pulse-dev-050",
+        "from_seq": 280,
+        "to_seq": 282,
+        "missing": 1,
+        "at_s": 9.104
+      },
+      {
+        "device": "pulse-dev-076",
+        "from_seq": 280,
+        "to_seq": 282,
+        "missing": 1,
+        "at_s": 9.268
+      },
+      {
+        "device": "pulse-dev-080",
+        "from_seq": 280,
+        "to_seq": 282,
+        "missing": 1,
+        "at_s": 9.293
+      },
+      {
+        "device": "pulse-dev-087",
+        "from_seq": 280,
+        "to_seq": 282,
+        "missing": 1,
+        "at_s": 9.338
+      },
+      {
+        "device": "pulse-dev-089",
+        "from_seq": 280,
+        "to_seq": 282,
+        "missing": 1,
+        "at_s": 9.351
+      }
+    ]
+  },
+  "gaps": [
+    {
+      "device": "pulse-dev-050",
+      "from_seq": 280,
+      "to_seq": 282,
+      "missing": 1,
+      "at_s": 9.104
+    },
+    {
+      "device": "pulse-dev-076",
+      "from_seq": 280,
+      "to_seq": 282,
+      "missing": 1,
+      "at_s": 9.268
+    },
+    {
+      "device": "pulse-dev-080",
+      "from_seq": 280,
+      "to_seq": 282,
+      "missing": 1,
+      "at_s": 9.293
+    },
+    {
+      "device": "pulse-dev-087",
+      "from_seq": 280,
+      "to_seq": 282,
+      "missing": 1,
+      "at_s": 9.338
+    },
+    {
+      "device": "pulse-dev-089",
+      "from_seq": 280,
+      "to_seq": 282,
+      "missing": 1,
+      "at_s": 9.351
+    },
+    {
+      "device": "pulse-dev-098",
+      "from_seq": 280,
+      "to_seq": 282,
+      "missing": 1,
+      "at_s": 9.407
+    },
+    {
+      "device": "pulse-dev-103",
+      "from_seq": 280,
+      "to_seq": 282,
+      "missing": 1,
+      "at_s": 9.439
+    },
+    {
+      "device": "pulse-dev-104",
+      "from_seq": 280,
+      "to_seq": 282,
+      "missing": 1,
+      "at_s": 9.445
+    },
+    {
+      "device": "pulse-dev-107",
+      "from_seq": 280,
+      "to_seq": 282,
+      "missing": 1,
+      "at_s": 9.464
+    }
+  ],
+  "control_record": [
+    {
+      "ts": "2026-10-06T01:11:13.362Z",
+      "kind": "control",
+      "scenario": "profile",
+      "anomaly_id": "a-0001",
+      "details": {
+        "profile": "soak-200",
+        "device_count": 200,
+        "events_per_sec_per_device": 1.0
+      }
+    },
+    {
+      "ts": "2026-10-06T01:11:13.373Z",
+      "kind": "lifecycle",
+      "scenario": "normal",
+      "anomaly_id": "a-0002",
+      "details": {
+        "event": "stream_started",
+        "profile": "soak-200",
+        "data_port": 9000
+      }
+    },
+    {
+      "ts": "2026-10-06T01:12:12.952Z",
+      "kind": "control",
+      "scenario": "normal",
+      "anomaly_id": "a-0003",
+      "details": {
+        "event": "reset_to_normal"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:14:26.352Z",
+      "kind": "control",
+      "scenario": "normal",
+      "anomaly_id": "a-0004",
+      "details": {
+        "event": "reset_to_normal"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:14:36.390Z",
+      "kind": "anomaly",
+      "scenario": "schema-change",
+      "anomaly_id": "a-0005",
+      "details": {
+        "window_s": 15.0,
+        "mapping": {
+          "hr_bpm": "heart_rate_bpm",
+          "spo2": "spo2_pct"
+        },
+        "note": "new field names appear, old ones dropped; reverts automatically when the window ends"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:14:52.135Z",
+      "kind": "anomaly",
+      "scenario": "schema-change",
+      "anomaly_id": "a-0006",
+      "details": {
+        "event": "schema_reverted",
+        "note": "field names restored to the documented schema"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:15:28.455Z",
+      "kind": "control",
+      "scenario": "normal",
+      "anomaly_id": "a-0007",
+      "details": {
+        "event": "reset_to_normal"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:16:57.490Z",
+      "kind": "control",
+      "scenario": "normal",
+      "anomaly_id": "a-0008",
+      "details": {
+        "event": "reset_to_normal"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:17:05.527Z",
+      "kind": "anomaly",
+      "scenario": "corrupt",
+      "anomaly_id": "a-0009",
+      "details": {
+        "count": 20,
+        "mode": "mixed",
+        "note": "corrupt line replaces the device's normal event for that tick"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:17:05.540Z",
+      "kind": "anomaly",
+      "scenario": "corrupt",
+      "anomaly_id": "a-0010",
+      "details": {
+        "mode": "malformed",
+        "device_id": "pulse-dev-050",
+        "seq_replaced": 281,
+        "note": "line is not valid JSON or is truncated"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:17:05.540Z",
+      "kind": "anomaly",
+      "scenario": "corrupt",
+      "anomaly_id": "a-0011",
+      "details": {
+        "mode": "out_of_range",
+        "device_id": "pulse-dev-051",
+        "seq_replaced": 281,
+        "field": "heart_rate_bpm",
+        "value": -50,
+        "note": "valid JSON but physiologically impossible value"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:17:05.540Z",
+      "kind": "anomaly",
+      "scenario": "corrupt",
+      "anomaly_id": "a-0012",
+      "details": {
+        "mode": "out_of_range",
+        "device_id": "pulse-dev-052",
+        "seq_replaced": 281,
+        "field": "battery_pct",
+        "value": 1000000000.0,
+        "note": "valid JSON but physiologically impossible value"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:17:05.566Z",
+      "kind": "anomaly",
+      "scenario": "corrupt",
+      "anomaly_id": "a-0013",
+      "details": {
+        "mode": "out_of_range",
+        "device_id": "pulse-dev-057",
+        "seq_replaced": 281,
+        "field": "heart_rate_bpm",
+        "value": -50,
+        "note": "valid JSON but physiologically impossible value"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:17:05.579Z",
+      "kind": "anomaly",
+      "scenario": "corrupt",
+      "anomaly_id": "a-0014",
+      "details": {
+        "mode": "out_of_range",
+        "device_id": "pulse-dev-060",
+        "seq_replaced": 281,
+        "field": "battery_pct",
+        "value": 1000000000.0,
+        "note": "valid JSON but physiologically impossible value"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:17:05.598Z",
+      "kind": "anomaly",
+      "scenario": "corrupt",
+      "anomaly_id": "a-0015",
+      "details": {
+        "mode": "out_of_range",
+        "device_id": "pulse-dev-064",
+        "seq_replaced": 281,
+        "field": "battery_pct",
+        "value": 9999,
+        "note": "valid JSON but physiologically impossible value"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:17:05.611Z",
+      "kind": "anomaly",
+      "scenario": "corrupt",
+      "anomaly_id": "a-0016",
+      "details": {
+        "mode": "out_of_range",
+        "device_id": "pulse-dev-067",
+        "seq_replaced": 281,
+        "field": "battery_pct",
+        "value": 9999,
+        "note": "valid JSON but physiologically impossible value"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:17:05.630Z",
+      "kind": "anomaly",
+      "scenario": "corrupt",
+      "anomaly_id": "a-0017",
+      "details": {
+        "mode": "out_of_range",
+        "device_id": "pulse-dev-071",
+        "seq_replaced": 281,
+        "field": "heart_rate_bpm",
+        "value": 9999,
+        "note": "valid JSON but physiologically impossible value"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:17:05.636Z",
+      "kind": "anomaly",
+      "scenario": "corrupt",
+      "anomaly_id": "a-0018",
+      "details": {
+        "mode": "out_of_range",
+        "device_id": "pulse-dev-073",
+        "seq_replaced": 281,
+        "field": "heart_rate_bpm",
+        "value": 1000000000.0,
+        "note": "valid JSON but physiologically impossible value"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:17:05.649Z",
+      "kind": "anomaly",
+      "scenario": "corrupt",
+      "anomaly_id": "a-0019",
+      "details": {
+        "mode": "malformed",
+        "device_id": "pulse-dev-076",
+        "seq_replaced": 281,
+        "note": "line is not valid JSON or is truncated"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:17:05.669Z",
+      "kind": "anomaly",
+      "scenario": "corrupt",
+      "anomaly_id": "a-0020",
+      "details": {
+        "mode": "malformed",
+        "device_id": "pulse-dev-080",
+        "seq_replaced": 281,
+        "note": "line is not valid JSON or is truncated"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:17:05.701Z",
+      "kind": "anomaly",
+      "scenario": "corrupt",
+      "anomaly_id": "a-0021",
+      "details": {
+        "mode": "out_of_range",
+        "device_id": "pulse-dev-086",
+        "seq_replaced": 281,
+        "field": "heart_rate_bpm",
+        "value": 9999,
+        "note": "valid JSON but physiologically impossible value"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:17:05.701Z",
+      "kind": "anomaly",
+      "scenario": "corrupt",
+      "anomaly_id": "a-0022",
+      "details": {
+        "mode": "malformed",
+        "device_id": "pulse-dev-087",
+        "seq_replaced": 281,
+        "note": "line is not valid JSON or is truncated"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:17:05.708Z",
+      "kind": "anomaly",
+      "scenario": "corrupt",
+      "anomaly_id": "a-0023",
+      "details": {
+        "mode": "malformed",
+        "device_id": "pulse-dev-089",
+        "seq_replaced": 281,
+        "note": "line is not valid JSON or is truncated"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:17:05.709Z",
+      "kind": "anomaly",
+      "scenario": "corrupt",
+      "anomaly_id": "a-0024",
+      "details": {
+        "mode": "out_of_range",
+        "device_id": "pulse-dev-090",
+        "seq_replaced": 281,
+        "field": "heart_rate_bpm",
+        "value": 9999,
+        "note": "valid JSON but physiologically impossible value"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:17:05.747Z",
+      "kind": "anomaly",
+      "scenario": "corrupt",
+      "anomaly_id": "a-0025",
+      "details": {
+        "mode": "out_of_range",
+        "device_id": "pulse-dev-097",
+        "seq_replaced": 281,
+        "field": "spo2_pct",
+        "value": -50,
+        "note": "valid JSON but physiologically impossible value"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:17:05.747Z",
+      "kind": "anomaly",
+      "scenario": "corrupt",
+      "anomaly_id": "a-0026",
+      "details": {
+        "mode": "malformed",
+        "device_id": "pulse-dev-098",
+        "seq_replaced": 281,
+        "note": "line is not valid JSON or is truncated"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:17:05.772Z",
+      "kind": "anomaly",
+      "scenario": "corrupt",
+      "anomaly_id": "a-0027",
+      "details": {
+        "mode": "malformed",
+        "device_id": "pulse-dev-103",
+        "seq_replaced": 281,
+        "note": "line is not valid JSON or is truncated"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:17:05.772Z",
+      "kind": "anomaly",
+      "scenario": "corrupt",
+      "anomaly_id": "a-0028",
+      "details": {
+        "mode": "malformed",
+        "device_id": "pulse-dev-104",
+        "seq_replaced": 281,
+        "note": "line is not valid JSON or is truncated"
+      }
+    },
+    {
+      "ts": "2026-10-06T01:17:05.785Z",
+      "kind": "anomaly",
+      "scenario": "corrupt",
+      "anomaly_id": "a-0029",
+      "details": {
+        "mode": "malformed",
+        "device_id": "pulse-dev-107",
+        "seq_replaced": 281,
+        "note": "line is not valid JSON or is truncated"
+      }
+    }
+  ]
+}
