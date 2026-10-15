@@ -29,4 +29,4 @@ It is a **second direct reader** of port 9000. Measured cost: -1 % at 200 ev/s,
 it before the clock starts. That is why it sits behind the `tools` profile and
 never starts with `docker compose up`.
 
-See `docs/Pulse-Console-UI-Map.pdf` for what every part of the UI means.
+See [`UI-MAP.md`](UI-MAP.md) for what every part of the UI means.
