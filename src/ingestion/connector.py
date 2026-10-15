@@ -26,8 +26,8 @@ BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP", "localhost:9092")
 RAW_TOPIC = os.getenv("RAW_TOPIC", "raw-events")
 LEDGER    = os.getenv("LEDGER_TOPIC", "ingest-ledger")
 
-RUN_ID = os.getenv("RUN_ID") or uuid.uuid4().hex[:12]   # see ADR-2: identity is
-                                                        # (source, run, device, seq)
+RUN_ID = os.getenv("RUN_ID") or uuid.uuid4().hex[:12]   # identity is (source, run, device, seq):
+                                                        # see docs/architecture/README.md#decisions
 
 def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
