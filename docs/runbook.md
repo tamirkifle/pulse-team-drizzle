@@ -56,7 +56,7 @@ reconciliation honest.
 | Docker Desktop allocation | 3.83 GB on an 8 GB laptop, **not** 8 GB | 2026-10-09 |
 | Reconciliation | 50 missing seq = 27 dropout + 5 malformed + 18 late, exact | 2026-10-05 |
 | Untrustworthy share | 29.7 % of stream; only 3.4 % *looked* like loss | 2026-10-05 |
-| Device ids above 999 | `pulse-dev-1000` fails `schema.json` `^pulse-dev-[0-9]{3}$` | 2026-10-12 |
+| Device ids above 999 | `pulse-dev-1000` failed `schema.json` `^pulse-dev-[0-9]{3}$`. Rahul fixed the pattern to `{3,}` on 2026-10-15 | 2026-10-12 |
 
 ## Measured stack footprint
 

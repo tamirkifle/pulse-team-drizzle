@@ -22,7 +22,7 @@ Start it with `make tools`, then open http://localhost:8080.
 | `start / stop` | Turns the data stream on or off. When stopped, the emulator closes port 9000 entirely, so a reader gets `Connection refused`, not silence. |
 | `reset all failures` | Clears every injected anomaly. Always press this before a measured run: injected failures do not drain when a client disconnects, so a run otherwise inherits the previous run's anomalies. |
 | `10 / 50 / 200` | Switch device count. **Warning:** this resets every device's `seq` back to 1, even if the preset is unchanged. |
-| `custom + apply` | Any device count. Above 999, ids like `pulse-dev-1000` stop matching `schema.json`. |
+| `custom + apply` | Any device count. Above 999, ids get longer (`pulse-dev-1000`); `schema.json` accepts them since Oct 15. |
 | `dropout` | One device goes silent for the window. Its `seq` keeps counting while dark. |
 | `corrupt` | Replaces N events with malformed lines or impossible values. |
 | `late` | Holds N events back, then releases them out of order with their original `ts` and `seq`. |

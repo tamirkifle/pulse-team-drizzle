@@ -27,8 +27,8 @@ They also pin two distinctions the validator must get right:
 - **A renamed field fails twice** - the required name is missing *and* the new
   name is not allowed. That double failure is what makes drift detectable at all.
 
-## Known limit encoded here
+## Device ids past 999
 
-`device_id` must match `^pulse-dev-[0-9]{3}$`, so **above 999 devices the contract
-breaks**. `test_device_id_pattern_is_enforced` keeps that visible. Do not load-test
-past 999.
+The original `schema.json` pattern was `^pulse-dev-[0-9]{3}$`, so ids above
+`pulse-dev-999` failed the contract. Rahul fixed it on Oct 15 (`{3,}`), and
+`test_device_ids_past_999_are_valid` keeps it fixed. Load tests above 999 devices are fine.

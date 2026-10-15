@@ -82,12 +82,18 @@ def test_values_outside_the_documented_range_are_rejected(field, bad):
     assert errors(p), f"{field}={bad} is outside the contract and must fail"
 
 
-@pytest.mark.parametrize("bad_id", ["pulse-dev-1000", "dev-003", "pulse-dev-3", ""])
+@pytest.mark.parametrize("bad_id", ["dev-003", "pulse-dev-3", "pulse-dev-03", ""])
 def test_device_id_pattern_is_enforced(bad_id):
-    """Known limit: above 999 devices the ids stop matching. Do not load-test
-    past 999 or the contract silently breaks."""
     p = json.loads(sample("normal.json")); p["device_id"] = bad_id
     assert errors(p)
+
+
+@pytest.mark.parametrize("good_id", ["pulse-dev-001", "pulse-dev-999", "pulse-dev-1000"])
+def test_device_ids_past_999_are_valid(good_id):
+    """Fixed in Rahul's Oct 15 schema.json: the pattern was {3}, so ids above
+    pulse-dev-999 failed the contract. It is now {3,}."""
+    p = json.loads(sample("normal.json")); p["device_id"] = good_id
+    assert errors(p) == []
 
 
 @pytest.mark.parametrize("bad_ts", ["2026-10-01T12:00:01Z", "2026-10-01 12:00:01.123Z",
