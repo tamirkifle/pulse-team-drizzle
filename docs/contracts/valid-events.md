@@ -1,0 +1,81 @@
+# Contract: valid-events
+
+**Version:** v0 · Proposed starting point (2026-10-15)
+**Producer:** Ingestion (validator) · **Consumers:** Processing (Flink; Spark for the comparison slice only)
+**Decided by:** [ADR-0001](../decisions/adr/0001-ingest-boundary.md), [ADR-0004](../decisions/adr/0004-ingestion-stack.md) (Draft), [L-schema](../decisions/log.md), [L-keys](../decisions/log.md) (Draft)
+
+Events that passed the schema, type and range checks. Processing never has to defend
+against malformed input.
+
+## Topic
+
+| Setting | Value |
+|---|---|
+| Name | `valid-events` |
+| Partitions | 3 |
+| Retention | 24 h |
+| Key | The key of the raw line it came from (the `device_id`) |
+| Value | One JSON object (below) |
+
+## Value
+
+| Field | Type | Unit | Nullable | Notes |
+|---|---|---|---|---|
+| `device_id` | string | — | no | As received |
+| `ts` | string | UTC | no | Event time, as received |
+| `seq` | integer | — | no | As received |
+| `heart_rate_bpm` | number | beats/min | no | 45–175 |
+| `spo2_pct` | number | % | no | 94–100 |
+| `steps_cumulative` | integer | steps | no | ≥ 0 |
+| `skin_temp_c` | number | °C | no | 33.0–37.5 |
+| `battery_pct` | number | % | no | 5–100 |
+| `activity` | string | — | no | `rest`, `walk` or `run` |
+| `source_id` | string | — | no | Copied from the raw-events header |
+| `run_id` | string | — | no | Copied from the raw-events header |
+| `connection_id` | string | — | no | Copied from the raw-events header |
+| `line_no` | integer | — | no | Copied from the raw-events header |
+| `ingested_at` | string | UTC | no | Copied from the raw-events header |
+| `origin` | string | — | no | Copied from the raw-events header |
+| `replay_of` | string | — | yes | Copied from the raw-events header |
+| `validated_at` | string | UTC | no | When the validator accepted the line |
+| `contract_version` | string | — | no | The first 12 hex characters of the sha256 of the `schema.json` that passed it |
+
+All ranges come from [`schema.json`](../../emulator/schema.json). If that file
+changes, the ranges change with it, and so does `contract_version`.
+
+## Rules
+
+- **Validation is exactly `schema.json`.** That means:
+  - all nine required fields are present
+  - the types are correct
+  - the ranges, the `device_id` pattern (`{3,}`) and the `ts` pattern are met
+  - no additional properties are present
+- **A late event is valid.** Lateness is decided by Processing in event time, not
+  here ([ADR-0002](../decisions/adr/0002-correctness-model.md)).
+- **A duplicate is valid.** De-duplication is done by Processing and the database
+  upsert.
+- **Monotonic steps are not checked here.** `schema.json` only requires
+  `steps_cumulative` ≥ 0. Whether steps ever decrease is a quality check for
+  Processing.
+
+## Example
+
+```json
+{"device_id": "pulse-dev-003", "ts": "2026-10-15T18:02:11.201Z", "seq": 412,
+ "heart_rate_bpm": 130.9, "spo2_pct": 96.6, "steps_cumulative": 14117, "skin_temp_c": 35.9,
+ "battery_pct": 60.3, "activity": "run",
+ "source_id": "emu-1", "run_id": "r-20261015-1", "connection_id": "c-0001", "line_no": 5821,
+ "ingested_at": "2026-10-15T18:02:11.204Z", "origin": "live", "replay_of": null,
+ "validated_at": "2026-10-15T18:02:11.209Z", "contract_version": "4346cc5e5b88"}
+```
+
+## Open questions
+
+- **Should the validator also emit the original line,** so Flink can store it? v0
+  says no: `raw-events` already keeps it for 24 h.
+- **Is a Kafka message `CreateTime` enough for `validated_at`,** or does it stay a
+  field in the value? v0 keeps it as a field, so it survives into the database.
+
+## Changing this contract
+
+Follow the [change process](README.md#change-process). The Processing pod reviews.

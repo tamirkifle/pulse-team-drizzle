@@ -1,0 +1,101 @@
+# Contract: dlq-events
+
+**Version:** v0 · Proposed starting point (2026-10-15)
+**Producer:** Ingestion (validator) · **Consumers:** Ingestion (DLQ sink into the `dlq_events` table; replay)
+**Decided by:** [ADR-0001](../decisions/adr/0001-ingest-boundary.md), [ADR-0009](../decisions/adr/0009-dlq-replay-path.md) (Draft), [L-failures](../decisions/log.md)
+
+Every line that failed validation, with the reason. Nothing is dropped silently.
+Bad events are counted here, can be inspected in SQL, and can be replayed after a
+fix (M2).
+
+## Topic
+
+| Setting | Value |
+|---|---|
+| Name | `dlq-events` |
+| Partitions | 3 |
+| Retention | 7 d (`retention.ms` 604800000) |
+| Key | The key of the raw line it came from (`device_id`, or `unknown`) |
+| Value | One JSON object (below) |
+
+## Value
+
+| Field | Type | Unit | Nullable | Notes |
+|---|---|---|---|---|
+| `dlq_id` | string | — | no | `<source_id>:<connection_id>:<line_no>`, with `:r<replay_count>` added on a replay |
+| `raw_line` | string | — | no | The line exactly as received |
+| `reason_code` | string | — | no | The first failure ([values](data-dictionary.md#values)) |
+| `rule` | string | — | no | A JSON pointer to the failed rule in `schema.json`, or `json` for a parse failure |
+| `detail` | array | — | no | Every failure found: `{"reason_code", "rule", "message"}` |
+| `device_id` | string | — | yes | Taken from the parsed object if it parsed, else from the byte scan, else null |
+| `seq` | integer | — | yes | From the parsed object, if readable |
+| `source_id` | string | — | no | Copied from the raw-events header |
+| `run_id` | string | — | no | Copied from the raw-events header |
+| `connection_id` | string | — | no | Copied from the raw-events header |
+| `line_no` | integer | — | no | Copied from the raw-events header |
+| `ingested_at` | string | UTC | no | Copied from the raw-events header |
+| `origin` | string | — | no | Copied from the raw-events header |
+| `replay_of` | string | — | yes | Copied from the raw-events header |
+| `flags` | string | — | yes | Copied from the raw-events header |
+| `validated_at` | string | UTC | no | When the validator rejected the line |
+| `contract_version` | string | — | no | The schema version used |
+
+## Rules
+
+- **One record per rejected line.** All failures for that line go in `detail`. The
+  first failure is also in `reason_code`, so counting by reason is a simple
+  `GROUP BY`.
+- **A renamed field fails twice.** It gives `missing_field` (for example
+  `heart_rate_bpm` is absent) and `unknown_field` (`hr_bpm` is present). That double
+  failure is how schema drift is recognised.
+- **A late event never lands here.** Being late is not a schema failure.
+- **Replay semantics** are in [ADR-0009](../decisions/adr/0009-dlq-replay-path.md):
+  - an operator re-publishes `raw_line` to `raw-events` with `origin=dlq_replay` and
+    `replay_of=<dlq_id>`
+  - if the line fails again, it returns here with `replay_count` + 1
+
+## Examples
+
+Truncated JSON:
+
+```json
+{"dlq_id": "emu-1:c-0001:812", "raw_line": "{\"device_id\": \"pulse-dev-006\", \"ts\":",
+ "reason_code": "malformed_json", "rule": "json",
+ "detail": [{"reason_code": "malformed_json", "rule": "json", "message": "Expecting value: line 1 column 36"}],
+ "device_id": "pulse-dev-006", "seq": null, "source_id": "emu-1", "run_id": "r-20261015-1",
+ "connection_id": "c-0001", "line_no": 812, "ingested_at": "2026-10-15T18:00:40.100Z", "origin": "live",
+ "replay_of": null, "flags": null, "validated_at": "2026-10-15T18:00:40.104Z", "contract_version": "4346cc5e5b88"}
+```
+
+An out-of-range value:
+
+```json
+{"dlq_id": "emu-1:c-0001:950", "raw_line": "{\"device_id\": \"pulse-dev-003\", ... \"spo2_pct\": 9999, ...}",
+ "reason_code": "out_of_range", "rule": "/properties/spo2_pct/maximum",
+ "detail": [{"reason_code": "out_of_range", "rule": "/properties/spo2_pct/maximum", "message": "9999 is greater than the maximum of 100"}],
+ "device_id": "pulse-dev-003", "seq": 6, "...": "envelope as above"}
+```
+
+A schema-change line:
+
+```json
+{"dlq_id": "emu-1:c-0001:1203", "raw_line": "{\"device_id\": \"pulse-dev-004\", ... \"hr_bpm\": 135.0, \"spo2\": 98.7, ...}",
+ "reason_code": "missing_field", "rule": "/required",
+ "detail": [{"reason_code": "missing_field", "rule": "/required", "message": "'heart_rate_bpm' is a required property"},
+            {"reason_code": "missing_field", "rule": "/required", "message": "'spo2_pct' is a required property"},
+            {"reason_code": "unknown_field", "rule": "/additionalProperties", "message": "'hr_bpm', 'spo2' were unexpected"}],
+ "device_id": "pulse-dev-004", "seq": 6, "...": "envelope as above"}
+```
+
+## Open questions
+
+- **One record per line with all failures, or one record per failed rule?** v0
+  proposes one per line, with all failures in `detail`.
+- **Should `device_id` from the byte scan be trusted** for attribution in the health
+  view? Measured malformed lines always contained the right id, but this is not
+  guaranteed.
+
+## Changing this contract
+
+Follow the [change process](README.md#change-process). The DLQ sink and replay owners
+review.
