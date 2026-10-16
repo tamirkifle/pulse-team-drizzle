@@ -30,7 +30,19 @@ def test_returns_none_when_device_id_is_absent():
     assert conn.device_of(b'{"ts": "2026-10-01T12:00:00.000Z", "seq": 1}') is None
 
 
-def test_returns_none_on_a_truncated_line():
+def test_handles_truncated_lines():
     # a corrupt-mode truncation: the key may be cut off mid-value
     assert conn.device_of(b'{"device_id": "pulse-dev-006", "ts":') == "pulse-dev-006"
     assert conn.device_of(b'{"device_i') is None
+
+
+def test_extracts_device_id_from_a_garbage_line_that_names_one():
+    # contracts/raw-events.md#examples: a garbage line still carries the id as
+    # text, so it is keyed to its device instead of falling back to `unknown`
+    assert conn.device_of(
+        b"NOT-JSON{{{[garbage line from device pulse-dev-007") == "pulse-dev-007"
+
+
+def test_accepts_device_ids_past_999():
+    # schema.json was fixed to {3,} on 2026-10-15; the scan must not truncate
+    assert conn.device_of(b'{"device_id": "pulse-dev-1000", "seq": 1}') == "pulse-dev-1000"
