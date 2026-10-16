@@ -32,3 +32,6 @@ control-record.jsonl
 .claude/settings.local.json
 .specstory/
 .cursorindexingignore
+
+# Local-only Compose overrides. The committed compose file stays the shared one.
+docker-compose.override.yml
