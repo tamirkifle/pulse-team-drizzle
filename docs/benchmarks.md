@@ -1,0 +1,80 @@
+# Benchmarks
+
+Every number the docs cite comes from this file. Each one is listed with its machine,
+date, number of runs and script.
+
+Every row is **historical**. These numbers were measured before the pipeline existed,
+to make design decisions. The official numbers for the success criteria will come
+from one unified bench run on the demo laptop. That is a planned task, and when it
+lands its rows replace these.
+
+The scripts are kept by the Technical Lead. Paths are relative to the old working
+folders (`pulse-decisions/`, `pulse-project/`). All tests talk only to the emulator's
+documented interface (TCP 9000, HTTP 9001). None reads or imports `emulator.py`.
+
+A row is `superseded by Tnn` only when a later row measures the same quantity on the
+same kind of machine. Otherwise it stays `historical`.
+
+## Machines
+
+| id | CPU | RAM | OS | runtime | Python | emulator sha256 | notes |
+|---|---|---|---|---|---|---|---|
+| M1 | Apple M1 Pro, 10-core | 16 GB | macOS 15.7.1 | native | 3.14.7 | not recorded | Tamir's laptop (`Tamirs-MacBook-Pro`) |
+| M2 | Apple M1 Pro (same laptop as M1) | 16 GB host; Docker VM 8 CPU, 12.6 GB | macOS + Docker Desktop (linuxkit 6.12.76) | Docker Desktop | not recorded | not recorded | The VM kernel has no high-resolution timers ([T25](#tests)) |
+| M3 | Intel Xeon Platinum 8276 @ 2.20 GHz, 4 cores allocated | 8 GB | RHEL 9, kernel 5.14 | native (Slurm job on Explorer node d0010) | 3.13.5 | `7be22976…22cc` | Optional measurement resource |
+| M4 | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | Runbook and baseline-probe measurements; the machine was not written down |
+
+## Tests
+
+| id | measures | machine | date | runs | result | status | used by | script |
+|---|---|---|---|---|---|---|---|---|
+| T01 | Delivered rate at `soak-200` (nominal 200 ev/s) | M2 | 2026-10-05 | 3 | 142.8 / 143.3 / 144.9 ev/s; delivery delay p95 3.7–4.4 ms | historical | L-rate, NFR6, M1–M5 baselines | `pulse-project/assignment-2-project-plan/repo-scaffold/src/tools/emulator-probe/probe.py` |
+| T02 | Events lost in one 5 s disconnect at `soak-200` | M2 | 2026-10-05 | 3 | 753 / 742 / 750 lost (3–4 per device); nothing resent after reconnect | historical | M1 baseline, ADR-0001 | same `emulator-probe/probe.py` |
+| T03 | Lag of a slow client (20 ms per line) at `soak-200`, 40 s | M2 | 2026-10-05 | 1 | lag p50 16.3 s, p95 31.1 s, max 32.8 s; no seq gaps; a fast client alongside it was unaffected (p95 6.4 ms) | historical | M3 baseline, ADR-0001 | same `emulator-probe/probe.py` |
+| T04 | Share of events renamed during a 15 s schema change, `soak-200`, 120 s | M1 | 2026-10-06 | 5 | 100 % of events in the rename span renamed; span 14.99–15.0 s; 158.2 ev/s (157.0–159.9); arrival delay p95 2.0–2.2 ms | historical | M2 baseline, ADR-0002 | `pulse-decisions/baseline-tests/run_test.py`, `analyze.py` |
+| T05 | Emulator ceiling at 999 devices × 10 Hz in Docker | M2 | 2026-10-05 | 3 | 928.7 / 930.0 / 930.4 ev/s | superseded by T25 | — | `emulator-probe/probe.py` |
+| T06 | Two clients at once | M2 | 2026-10-05 | 1 | Byte-identical lines, corrupt lines included; arrival skew p50 0.0 ms, p99 0.37 ms | historical | ADR-0006 | `emulator-probe/probe.py` |
+| T07 | Run start and restarts | M2 | 2026-10-05 | 1 | 27 events emitted before the first client connected; `/profile` and a restart reset `seq` to 1; a seeded restart (`--seed 42`) replays identical values for the same (device, seq) | historical | ADR-0002 | `emulator-probe/probe.py` |
+| T08 | `combined` detection with simple rules, `soak-200`, 40 s | M2 | 2026-10-05 | 3 | Malformed 4/4, 3/3, 0/0; out-of-range 2/2, 3/3, 6/6; late 8/8 ×3 (arriving ≈4.0 s late, max 4,020 ms); dropout ranges matched; schema variants 1,447 of 5,806 (and 1,412 / 1,418) | historical | ADR-0002 | `emulator-probe/reconcile.py` |
+| T09 | Reconciliation of one `combined` run | M4 | 2026-10-05 | 1 | 50 missing seq = 27 dropout + 5 malformed + 18 late, exact; untrustworthy share 29.7 % of the stream, of which only 3.4 % looked like loss | historical | M1, ADR-0002 | not located (from the runbook's measured facts) |
+| T10 | Clean run at `soak-200`, 120 s | M3 | 2026-10-06 | 5 | 184.7 ev/s (183.5–185.6); arrival delay p50 1.0 ms, p95 1.4 ms; 0 missing seq | historical | NFR6 | `pulse-decisions/baseline-tests/run_test.py` (Slurm `job.sh`) |
+| T11 | Events lost in one 5 s disconnect at `soak-200` | M3 | 2026-10-06 | 5 | 935 lost (187/s), across all 200 devices; nothing resent | historical | M1, ADR-0001 | same |
+| T12 | Slow reader (20 ms per line) at `soak-200`, 120 s | M3 | 2026-10-06 | 5 | Reads 49 ev/s; lag p95 84 s, max 88.5 s; 16,766 unread at 120 s; 0 missing seq among the lines read | historical | ADR-0001 | same |
+| T13 | 15 s schema change at `soak-200` | M3 | 2026-10-06 | 5 | Renamed span exactly 15.0 s, 2,780–2,782 events, 100 % of events in the span renamed (both fields), 0 outside it. This corrects `summary.md`, which measured to the `schema_reverted` entry (15.7 s, 95.6 %). | historical | ADR-0002, L-failures | same, recomputed from raw files on Oct 11 |
+| T14 | `corrupt` defaults (5, mixed) | M3 | 2026-10-06 | 5 | 5 injected = 2–3 malformed + 2–3 out-of-range, all matched to the control record; 0.023 % of the run | historical | M2 | same |
+| T15 | `late` defaults (10 events, 5 s) | M3 | 2026-10-06 | 5 | 10 held back; arrive 5.0–7.72 s late; 2–5 arrive out of order | historical | ADR-0002 (10 s bound) | same |
+| T16 | `dropout` defaults (10 s) | M3 | 2026-10-06 | 5 | Measured silence 11.45–14.04 s; the seq gap (9–10) matches the control record | historical | ADR-0002 | same |
+| T17 | Events emitted before anyone connects | M3 | 2026-10-06 | 1 | `/status` at 0.9 s uptime: `events_emitted` 166, `connected_clients` 0 | historical | ADR-0002 (warm-up) | same (reconnect run 2) |
+| T18 | Naive reader, clean, `soak-200`, 60 s | M4 | 2026-10-06 | 1 | 159.0 ev/s; lag p95 1 ms; 0 missing | historical | — | `src/tools/baseline-probe/baseline_probe.py` (in the repo) |
+| T19 | Naive reader, 5 s disconnect at 15 s, `soak-200` | M4 | 2026-10-06 | 1 | 798 events lost by seq gap | historical | M1 | same |
+| T20 | Naive reader, schema change, `soak-200`, 45 s | M4 | 2026-10-06 | 1 | 2,361 of 7,102 events (33.24 %) had renamed fields | historical | M2 | same |
+| T21 | Naive reader, slow (50 ms per line), `soak-200`, 75 s | M4 | 2026-10-06 | 1 | Reads 110.0 ev/s; lag p50 11.5 s, p95 22.0 s, max 23.2 s | historical | M3 | same |
+| T22 | Naive reader, corrupt, `soak-200`, 30 s | M4 | 2026-10-06 | 1 | 9 malformed + 11 out-of-range of 4,800 (0.42 %); 9 seq missing | historical | M2 | same |
+| T23 | One run with each failure injected, `soak-200`, seed 7, 95 s | M1 | 2026-10-09 | 1 | 153.6 ev/s (per second min 114, p50 155, max 162); line size mean 203.6 B (37–208); in-order delay p95 2 ms, max 50 ms; 10 late events arrived 5,001–5,006 ms late; dropout of `pulse-dev-003` = 8 seq missing; 2,325 renamed over 14.997 s; 3 malformed + 2 out-of-range | historical | ADR-0002, ADR-0003 | `pulse-project/design-study-run/capture.py`, `analyze.py` |
+| T24 | Emulator ceiling, one process, one fast reader | M1 | 2026-10-10 | 1 per level | Nominal → delivered: 200 → 158; 1k → 696; 5k → 3,600; 10k → 6,901; 20k → 12,449; 50k → 24,473; 100k → 32,792 (saturating) | historical | ADR-0001, ADR-0008 | `pulse-decisions/scale-explorer/bench/probe_emulator.py` |
+| T25 | Emulator ceiling inside Docker Desktop | M2 | 2026-10-10 | 1 per setting | ≈880 ev/s at every CPU limit (0.5 / 1 / 2) and container to container. `time.sleep(10 µs)` takes ≈1,057 µs in the VM (14 µs native); the VM kernel lacks `CONFIG_HIGH_RES_TIMERS` | historical | ADR-0008 | `scale-explorer/bench/dockerprobe.py`, `reader.py`, `sleepfloor.py`, `docker_timer_diag.py` |
+| T26 | Docker scale-out, 999 devices × 10 Hz per container, one reader each | M2 | 2026-10-11 | 1 per level | 1 → 822; 4 → 3,631; 8 → 7,633; 16 → 15,610 ev/s total (linear) | historical | ADR-0008 | `scale-explorer/bench/dscale.py` |
+| T27 | CPU cost per event in CPython, one core | M1 | 2026-10-10 | 1 | 193 B per event; `json.loads` 2.5 µs; plus validation and seq check 3.3 µs (≈300k ev/s per core); plus re-serialise 4.3 µs | historical | ADR-0004 | `scale-explorer/bench/parsebench.py` |
+| T28 | Extra readers at nominal 1M ev/s | M1 | 2026-10-11 | 1 per level | 1 reader ≈32–37k; 2 → 22k; 4 → 13.9k; 8 → 8.1k ev/s each; every reader gets the full stream | historical | ADR-0006 | `scale-explorer/bench/xprobe.py` |
+| T29 | Second reader at nominal 1M ev/s | M3 | 2026-10-11 | 1 | 12.1k → 11.7k (−3 %) | historical | ADR-0006 | `scale-explorer/bench/xprobe.py` via `bench/explorer/job_containers.sh` |
+| T30 | Time to silent eviction under a full stall | M1 | 2026-10-11 | 1 per rate | 154 ev/s (`soak-200`) → 84.3 s (13,491 held); 713 → 18.8 s; 3,621 → 3.6 s (13,119 held). Socket stays open; 0 bytes afterwards | historical | ADR-0001 | `scale-explorer/bench/stall_slack.py` |
+| T31 | Time to silent eviction under a full stall | M3 | 2026-10-11 | 1 per rate | 186 ev/s (`soak-200`) → 177.8 s (33,135 held); 781 → 43.0 s; ≈2.9–3.0k → 11.3 s | historical | ADR-0001 | same |
+| T32 | Time to silent eviction under a full stall | M2 | 2026-10-11 | 1 per rate | 803 → 41.4 s (34,154 held); 413 → 86.3 s; 141 (`soak-200`) → not within 240 s (≈260 s estimated) | historical | ADR-0001 | same |
+| T33 | Two readers, one stalled | M1 | 2026-10-11 | 1 | The stalled reader was evicted after 21.0 s; the other stayed at ≈630 ev/s with 0 seq gaps in 19,043 events | historical | ADR-0001 | `scale-explorer/bench/zero_profile.py` |
+| T34 | Emulator ceiling, one reader | M3 | 2026-10-11 | 1 per level | 200 → 186–187; 1k → 849; 10k → 4.2–4.3k; 1M → 12.1k native; 12.2k in Podman/Apptainer; 11.2k in Podman with published ports | historical | — | `scale-explorer/bench/probe_emulator.py` via `bench/explorer/job_containers.sh` |
+| T35 | Parking at zero devices | M1 | 2026-10-11 | 1 | `POST /profile {"device_count": 0}` stops output but uses 0.88 CPU core; a later `soak-200` starts every device at seq 1; a profile change takes effect only after the current pass | historical | ADR-0002 | `scale-explorer/bench/zero_profile.py` |
+| T36 | Cost of polling `GET /status` at nominal 1M ev/s | M1 | 2026-10-12 | 6 rounds | 1 / 5 / 10 Hz polling: no effect above ±10 % block noise; `/status` latency median 0.75–1.0 ms, p95 3.8–7.6 ms | historical | ADR-0001 (1 Hz watchdog) | `scale-explorer/bench/status_cost.py` |
+| T37 | `combined` defaults, `soak-200`, 120 s, seeds 7–9 | M1 | 2026-10-12 | 3 | Every missing seq explained (13 / 13 / 14, 0 unexplained); malformed lines all contain the device id as text; 8 of 8 late arrive 4.0–4.01 s late; events in the rename span without the rename = exactly the late and out-of-range events | historical | ADR-0002, L-keys | `scale-explorer/bench/combined_test.py` |
+| T38 | Separate injects, `normal-10` | M1 | 2026-10-12 | 1 | `schema_reverted` logged ≈0.9 s after the last renamed event; `active_failures` never clears for `late` or `corrupt`; `late_buffered` and `silenced_devices` are accurate | historical | ADR-0002 | `scale-explorer/bench/separate_injects.py` |
+| T39 | 100 corrupt + 100 late + a 30 s dropout at once, `normal-10` | M1 | 2026-10-12 | 1 | Spread over ≈56 s and ≈41 s; no event both late and corrupt; 104 missing = 53 dropout + 51 malformed, 0 unexplained; a 30.5 s dropout took 53 seqs (not window × rate) | historical | ADR-0002 | `scale-explorer/bench/overload_injects.py` |
+| T40 | Emulator footprint and rate in Docker | M4 | 2026-10-09 | 1 | `soak-200` 144 ev/s in Docker, 159 native; 2,000 devices → 1,408 ev/s at 8.5 % CPU; emulator 17 MB RAM, 2.6 % CPU at 200 devices; image 153 MB; Docker Desktop allocation 3.83 GB on an 8 GB laptop | historical | ADR-0008 | not located (from the runbook's measured facts) |
+| T41 | Core stack memory at idle, `normal-10` | M4 | 2026-10-14 | 1 | Kafka 431 MB, emulator 16 MB, connector 14 MB; total 461 MB | historical | ADR-0005, ADR-0008 | `make mem` (in the repo) |
+
+## Planned re-measurements
+
+These are tracked in [the plan](plan/tasks.md):
+
+- The unified bench on the demo laptop. It replaces every row above for the success
+  criteria.
+- A naive scan of `telemetry` against the `device_state` latest-state table
+  ([ADR-0003](decisions/adr/0003-storage-and-freshness.md)).

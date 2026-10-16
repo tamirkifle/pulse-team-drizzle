@@ -42,7 +42,7 @@ result is the finding itself. (MVP §9)
 
 The baselines come from the Oct 5 tests of a program that reads the stream directly,
 with no platform behind it. See [benchmarks](benchmarks.md#tests) rows T01–T04 for
-their environment.
+their environment (T04 was measured on Oct 6).
 
 ## Functional requirements
 

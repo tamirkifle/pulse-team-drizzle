@@ -141,5 +141,5 @@ Agreed with the partner on Oct 15. Grafana only, no custom front end, and no mor
 
 ## Measured numbers
 
-The measured baseline and the stack footprint live in
-[`docs/runbook.md`](../runbook.md#measured-facts), so there is one copy.
+Every measured number, including the baseline and the stack footprint, lives in
+[`docs/benchmarks.md`](../benchmarks.md#tests), so there is one copy.
