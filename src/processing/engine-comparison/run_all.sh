@@ -69,7 +69,7 @@ setup)
   for i in $(seq 1 60); do kt --list >/dev/null 2>&1 && break; sleep 2; done
   docker build -q -t bench-tools tools >/dev/null
   mkdir -p jars
-  [ -f jars/$KAFKA_JAR ] || curl -sSfL -o jars/$KAFKA_JAR \n    https://repo1.maven.org/maven2/org/apache/flink/flink-sql-connector-kafka/3.2.0-1.18/$KAFKA_JAR
+  [ -f jars/$KAFKA_JAR ] || curl -sSfL -o jars/$KAFKA_JAR https://repo1.maven.org/maven2/org/apache/flink/flink-sql-connector-kafka/3.2.0-1.18/$KAFKA_JAR
   mkdir -p results
   # warm the Spark --packages cache so later start-up times are comparable
   topic warmup-in; start_spark warmup-in warmup-out; stop_engines
