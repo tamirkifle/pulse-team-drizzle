@@ -81,6 +81,12 @@ in an environment without `confluent-kafka`. So the `confluent_kafka` import
 stays inside `producer()`, signal handlers are registered inside `main()`, and
 nothing runs at import time.
 
+## Demo
+
+`./demo.sh` walks a reviewer through what this produces, asserting one contract
+clause per segment. [`DEMO.md`](DEMO.md) has the expected output and the talking
+points.
+
 ## Not here yet
 
 `ING-03` the `/status` watchdog, `eviction_detected` and `gap` records ·
