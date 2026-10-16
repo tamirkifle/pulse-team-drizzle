@@ -32,7 +32,7 @@ For latency, both engines consume the **same replay at the same time** (one prod
 - One laptop (16 logical CPUs, 16 GB RAM; Docker Desktop with 8 GB), single Kafka broker (KRaft), 2 partitions
 - Each engine capped at **2 CPUs / 2 GB** for its worker: Flink TaskManager (2 slots, parallelism 2) and Spark `local[2]` (shuffle partitions 2, 1 s trigger). The Flink JobManager runs in a separate 1.2 GB container and is reported separately
 - Output to a Kafka topic, not the database, so storage cannot be the bottleneck
-- First window excluded as warm-up; 3 runs per test, median reported
+- First window excluded as warm-up; 3 runs per test, median reported (latency also has a 4th, human verification run)
 
 ## 4. Metrics
 | Metric | Definition |

@@ -1,4 +1,6 @@
-"""Collect results/*.json and results/stats_*.csv into RESULTS.md (median of the runs)."""
+"""Collect results/*.json and results/stats_*.csv into the tables of RESULTS.md (median of the runs).
+
+Only the part between the `tables:start` / `tables:end` markers is regenerated; the text around it is kept."""
 import csv, glob, json, os, statistics
 from collections import defaultdict
 
@@ -26,7 +28,10 @@ def stats(label_glob, names):
 
 def med(rows, key):
     v = [r[key] for r in rows if r.get(key) is not None]
-    return round(statistics.median(v), 2) if v else None
+    if not v:
+        return None
+    m = round(statistics.median(v), 2)
+    return int(m) if m == int(m) else m
 
 lat = {e: [r for r in load("latency_*.json") if r["label"].startswith(e)] for e in ("flink", "spark")}
 tp = {e: [r for r in load("tput_*.json") if r["label"].startswith(e)] for e in ("flink", "spark")}
@@ -34,8 +39,7 @@ cmp_ = load("compare_*.json")
 s_lat = stats("latency-*", ["ftm", "fjm", "spk"])
 s_tp = {**stats("tput-flink-*", ["ftm", "fjm"]), **stats("tput-spark-*", ["spk"])}
 
-L = ["# Flink vs Spark: per-minute aggregation (historical question)", "",
-     "Method, inputs and conditions: see [PLAN.md](PLAN.md). Values are the **median of "
+L = ["Method, inputs and conditions: see [README.md](README.md). Values are the **median of "
      f"{len(lat['flink'])} latency runs and {len(tp['flink'])} throughput runs**. "
      "Worker caps: 2 CPUs / 2 GB per engine. CPU % is of one core (200 % = both cores busy).", "",
      "## Latency (recorded emulator data at soak-200 pace, 1-min windows, 10 s lateness bound)", "",
@@ -64,5 +68,8 @@ for c in cmp_:
     L.append(f"| {c['a'].split('-')[-1]} | {c['windows_a']} / {c['windows_b']} | {c['common_inner']} | "
              f"{c['only_in_a']} / {c['only_in_b']} | {sum(c['mismatch_by_field'].values())} | "
              f"{t['received']:,} / {t['late']} / {t['missing']} |")
-open("RESULTS.md", "w", encoding="utf-8").write("\n".join(L) + "\n")
+START, END = "<!-- tables:start -->", "<!-- tables:end -->"
+doc = open("RESULTS.md", encoding="utf-8").read()
+doc = doc[:doc.index(START) + len(START)] + "\n" + "\n".join(L) + "\n" + doc[doc.index(END):]
+open("RESULTS.md", "w", encoding="utf-8", newline="\n").write(doc)
 print("\n".join(L))
