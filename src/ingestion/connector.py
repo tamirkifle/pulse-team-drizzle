@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """
-Pulse TCP connector - PLACEHOLDER for the Ingestion pod.
+Pulse TCP connector - Ingestion pod (ING-02).
 
-Owner: Ingestion (Chih-Liang). This stub exists so the rest of the stack has
-something to build against; replace the marked sections.
+Owner: Ingestion (Chih-Liang). Produces every line read from the emulator to
+raw-events, unmutated, with the contract's headers, and records its own
+connection life in ingest-ledger.
 
-Design rules it already follows, which should survive any rewrite:
+Contracts: docs/contracts/raw-events.md, docs/contracts/ingest-ledger.md
+
+Design rules, in the order they constrain the code:
 
   1. It never parses JSON on the socket thread. The emulator silently evicts a
      reader that falls behind - the socket stays open and data just stops - so
@@ -13,11 +16,13 @@ Design rules it already follows, which should survive any rewrite:
   2. Every connect and disconnect is written to ingest-ledger, so a seq gap can
      later be attributed to our downtime rather than to a source dropout.
   3. Raw lines go to raw-events unmutated, so a wrong validation rule can be
-     fixed and replayed instead of losing the window.
+     fixed and replayed instead of losing the window. All metadata travels as
+     Kafka headers: schema.json is additionalProperties:false, so a line with
+     anything added to it is no longer a valid event.
 
 Black-box: speaks only TCP 9000 and HTTP 9001. Never reads emulator.py.
 """
-import json, os, socket, sys, threading, time, uuid, urllib.request
+import json, os, re, signal, socket, sys, threading, time, uuid, urllib.request
 
 EMU_HOST  = os.getenv("EMULATOR_HOST", "localhost")
 DATA_PORT = int(os.getenv("EMULATOR_DATA_PORT", "9000"))
@@ -26,22 +31,116 @@ BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP", "localhost:29092")
 RAW_TOPIC = os.getenv("RAW_TOPIC", "raw-events")
 LEDGER    = os.getenv("LEDGER_TOPIC", "ingest-ledger")
 
-RUN_ID = os.getenv("RUN_ID") or uuid.uuid4().hex[:12]   # identity is (source, run, device, seq):
-                                                        # see docs/architecture/README.md#decisions
+SOURCE_ID = os.getenv("SOURCE_ID", "emu-1")
+RUN_ID    = os.getenv("RUN_ID", "warmup")   # contracts/raw-events.md#runs: everything
+                                            # before the first run_started is warmup
+ORIGIN    = "live"                          # ING-06's replay producer sets dlq_replay
+INSTANCE  = uuid.uuid4().hex[:12]           # this process, for client.id only
+
+MAX_LINE   = int(os.getenv("MAX_LINE_BYTES", str(64 * 1024)))
+SILENCE_S  = float(os.getenv("SILENCE_TIMEOUT_S", "15"))
+DROP_EVERY = 5.0                            # ingest-ledger holds a few records per run,
+                                            # never one per event - so rate-limit drops
+
+DEVICE_RE = re.compile(rb"pulse-dev-[0-9]{3,}")
+
+STATS = {"produced": 0, "dropped": 0, "delivery_errors": 0}
+_STOP = threading.Event()
+_last_drop = {"at": 0.0, "total": 0}
+
 
 def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+def iso_ms(t=None):
+    """ISO-8601 UTC with milliseconds, the convention every timestamp follows."""
+    t = time.time() if t is None else t
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t)) + ".%03dZ" % int(t % 1 * 1000)
+
+
+def device_of(line: bytes):
+    """Cheap partition key without a full JSON parse. Keeps the reader thin.
+
+    Scans for the device id as text, so it also works on truncated JSON and on
+    the emulator's garbage line, which carry the id without carrying a parseable
+    "device_id" key.
+    """
+    m = DEVICE_RE.search(line)
+    return m.group().decode() if m else None
+
+
+def key_and_flags(line: bytes):
+    """(key, flags) per contracts/raw-events.md#key. No id means key `unknown`."""
+    dev = device_of(line)
+    return (dev.encode(), []) if dev else (b"unknown", ["key_fallback"])
+
+
+def frame(buf: bytes, overlong: bool = False):
+    """Split buf on newlines. Returns (lines, remainder, overlong).
+
+    `lines` are (bytes, flags) pairs. A line longer than MAX_LINE is emitted
+    truncated with `oversize`; when its newline has not arrived yet, `overlong`
+    stays True so the rest of that line is discarded instead of buffered. That
+    is what bounds memory per connection.
+    """
+    out = []
+    while True:
+        i = buf.find(b"\n")
+        if i < 0:
+            break
+        line, buf = buf[:i], buf[i + 1:]
+        if overlong:                      # tail of a line already emitted truncated
+            overlong = False
+            continue
+        line = line.strip()
+        if not line:
+            continue
+        out.append((line[:MAX_LINE], ["oversize"]) if len(line) > MAX_LINE else (line, []))
+    if overlong:
+        buf = b""
+    elif len(buf) > MAX_LINE:             # a line still arriving is already too long
+        out.append((buf[:MAX_LINE], ["oversize"]))
+        buf, overlong = b"", True
+    return out, buf, overlong
+
+
+def silent_too_long(last_data_at, now, limit=None):
+    """Backstop for silent eviction: the socket stays open and data just stops."""
+    return (now - last_data_at) > (SILENCE_S if limit is None else limit)
+
+
+def base_headers(connection_id):
+    """The headers that do not change for the life of one connection."""
+    return [("source_id", SOURCE_ID.encode()),
+            ("run_id", RUN_ID.encode()),
+            ("connection_id", connection_id.encode()),
+            ("origin", ORIGIN.encode())]
+
+
+def headers_for(base, line_no, flags=(), now=None):
+    """Per-line headers. Nullable ones are omitted, never sent empty."""
+    h = base + [("line_no", b"%d" % line_no), ("ingested_at", iso_ms(now).encode())]
+    if flags:
+        h.append(("flags", ",".join(flags).encode()))
+    return h
+
+
+def _delivery_report(err, msg):
+    if err is not None:
+        STATS["delivery_errors"] += 1
 
 
 def producer():
     from confluent_kafka import Producer, KafkaException
     p = Producer({
         "bootstrap.servers": BOOTSTRAP,
-        "linger.ms": 20,            # small batches: throughput without hurting p95
-        "acks": 1,
-        "enable.idempotence": False,
+        "linger.ms": 5,                 # contracts/raw-events.md#topic
+        "acks": "all",                  # idempotence makes a retry safe, which keeps
+        "enable.idempotence": True,     # the raw count M1 reconciles against honest
         "queue.buffering.max.messages": 200000,
-        "client.id": f"pulse-connector-{RUN_ID}",
+        "client.id": f"pulse-connector-{INSTANCE}",
+        "on_delivery": _delivery_report,
     })
     for attempt in range(30):
         try:
@@ -53,80 +152,145 @@ def producer():
     sys.exit("could not reach Kafka at " + BOOTSTRAP)
 
 
-def send(p, topic, key, value):
+def send(p, topic, key, value, headers=None):
     """Produce without ever blocking the socket thread."""
     if not isinstance(value, bytes):
         value = json.dumps(value).encode()
     try:
-        p.produce(topic, key=None if key is None else str(key).encode(), value=value)
+        p.produce(topic, key=key, value=value, headers=headers)
     except BufferError:
         # local queue full: drain once, then drop rather than stall the reader,
         # because stalling is what gets us evicted by the emulator
         p.poll(0.2)
         try:
-            p.produce(topic, key=None if key is None else str(key).encode(), value=value)
+            p.produce(topic, key=key, value=value, headers=headers)
         except BufferError:
-            log("WARNING producer queue full, dropped a line")
+            STATS["dropped"] += 1
+            p.poll(0)
+            return False
+    STATS["produced"] += 1
     p.poll(0)
+    return True
 
 
-def ledger(p, event, **fields):
-    send(p, LEDGER, RUN_ID, {
-        "run_id": RUN_ID, "event": event,
-        "ts": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()) + "Z", **fields})
+def ledger(p, event, connection_id=None, **fields):
+    rec = {"event": event, "source_id": SOURCE_ID, "run_id": RUN_ID,
+           "logged_at": iso_ms()}
+    if connection_id:
+        rec["connection_id"] = connection_id
+    rec.update(fields)
+    send(p, LEDGER, SOURCE_ID.encode(), rec)
 
 
-def device_of(line: bytes):
-    """Cheap partition key without a full JSON parse. Keeps the reader thin."""
-    i = line.find(b'"device_id"')
-    if i < 0:
-        return None
-    j = line.find(b'"', line.find(b":", i) + 1)
-    k = line.find(b'"', j + 1)
-    return line[j+1:k].decode("utf-8", "replace") if j > 0 and k > j else None
+def report_drops(p, now=None):
+    """Rate-limited producer_drops, so a drop is never silent.
+
+    Deliberately not through send(): send() raises BufferError exactly when this
+    is called, so routing the report through it would recurse into the failure.
+    """
+    now = time.time() if now is None else now
+    total = STATS["dropped"]
+    if total == _last_drop["total"] or now - _last_drop["at"] < DROP_EVERY:
+        return False
+    rec = {"event": "producer_drops", "source_id": SOURCE_ID, "run_id": RUN_ID,
+           "logged_at": iso_ms(now), "drops_total": total}
+    try:
+        p.produce(LEDGER, key=SOURCE_ID.encode(), value=json.dumps(rec).encode())
+    except Exception:
+        pass                            # best effort by construction
+    _last_drop["at"], _last_drop["total"] = now, total
+    log(f"WARNING producer queue full, dropped {total} lines so far")
+    return True
 
 
-def run():
-    p = producer()
-    log(f"run_id={RUN_ID}  ->  {BOOTSTRAP}  topics={RAW_TOPIC},{LEDGER}")
-    ledger(p, "connector_started", bootstrap=BOOTSTRAP)
+def source_status(timeout=2.0):
+    """Best-effort run context for connector_started. Never fatal."""
+    try:
+        url = f"http://{EMU_HOST}:{CTRL_PORT}/status"
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            return json.load(r)
+    except Exception:
+        return {}
 
-    while True:
+
+def run(p):
+    log(f"instance={INSTANCE} run_id={RUN_ID} -> {BOOTSTRAP} topics={RAW_TOPIC},{LEDGER}")
+    st = source_status()
+    ledger(p, "connector_started", bootstrap=BOOTSTRAP,
+           **{k: st[k] for k in ("profile", "seed", "device_count") if k in st})
+
+    connections = 0
+    while not _STOP.is_set():
+        s, conn_id, base, buf, overlong, line_no = None, None, None, b"", False, 0
         try:
             s = socket.create_connection((EMU_HOST, DATA_PORT), timeout=5)
             s.settimeout(1.0)
-            log(f"connected to {EMU_HOST}:{DATA_PORT}")
-            ledger(p, "stream_connected")
-            buf = b""
+            connections += 1
+            conn_id = f"c-{connections:04d}"
+            base = base_headers(conn_id)
+            log(f"connected to {EMU_HOST}:{DATA_PORT} as {conn_id}")
+            ledger(p, "stream_connected", connection_id=conn_id)
             last = time.time()
-            while True:
+            while not _STOP.is_set():
                 try:
                     chunk = s.recv(1 << 16)
                     if not chunk:
                         raise ConnectionError("socket closed by server")
                     last = time.time()
                     buf += chunk
-                    while b"\n" in buf:
-                        line, buf = buf.split(b"\n", 1)
-                        line = line.strip()
-                        if line:
-                            # TODO(ingestion): envelope + schema version header
-                            send(p, RAW_TOPIC, device_of(line), line)
+                    lines, buf, overlong = frame(buf, overlong)
+                    for line, flags in lines:
+                        key, kflags = key_and_flags(line)
+                        line_no += 1
+                        send(p, RAW_TOPIC, key, line,
+                             headers_for(base, line_no, flags + kflags))
+                    if STATS["dropped"]:
+                        report_drops(p)
                 except socket.timeout:
                     # Silent eviction: socket open, no bytes. Treat a long gap as
                     # a disconnect and reconnect, rather than waiting forever.
-                    if time.time() - last > 15:
-                        raise ConnectionError("no data for 15s - likely evicted")
+                    if silent_too_long(last, time.time()):
+                        raise ConnectionError(f"no data for {SILENCE_S:g}s - likely evicted")
         except Exception as e:
+            if _STOP.is_set():
+                break
             log(f"disconnected: {e}")
-            ledger(p, "stream_disconnected", reason=str(e))
-            try: s.close()
-            except Exception: pass
-            time.sleep(2)
+            tail = buf.strip()
+            if tail and base:
+                # a half line is still data the emulator will never resend
+                key, kflags = key_and_flags(tail)
+                line_no += 1
+                send(p, RAW_TOPIC, key, tail,
+                     headers_for(base, line_no, ["cut_at_disconnect"] + kflags))
+            ledger(p, "stream_disconnected", connection_id=conn_id,
+                   reason=str(e), disconnected_at=iso_ms())
+            _STOP.wait(2)
+        finally:
+            if s is not None:
+                try: s.close()
+                except Exception: pass
+
+
+def _on_signal(signum, frame_):
+    _STOP.set()
+
+
+def main():
+    # registered here, not at module level: the unit tests exec this module at
+    # collection time and must not have their own handlers replaced
+    signal.signal(signal.SIGTERM, _on_signal)
+    signal.signal(signal.SIGINT, _on_signal)
+    p = producer()
+    try:
+        run(p)
+    finally:
+        p.flush(5)                      # the contract writes connector_stopped
+        ledger(p, "connector_stopped",  # after the producer is flushed
+               drops_total=STATS["dropped"], produced=STATS["produced"],
+               delivery_errors=STATS["delivery_errors"])
+        p.flush(2)                      # 5 + 2 fits Compose's 10s stop grace
+        log(f"stopped {STATS}")
 
 
 if __name__ == "__main__":
-    try:
-        run()
-    except KeyboardInterrupt:
-        log("stopped")
+    main()
