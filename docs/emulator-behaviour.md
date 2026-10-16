@@ -116,8 +116,7 @@ the emulator ([ADR-0006](decisions/adr/0006-stream-processing-stack.md)).
 ## Resolved
 
 - **Device ids above 999.** With more than 999 devices, ids such as `pulse-dev-1000`
-  broke the old `schema.json` pattern, which allowed exactly 3 digits (`{3}`); the
-  new pattern is `{3,}`. Rahul fixed the schema on Oct 15. Ids past 999 are now
+  broke the old `schema.json` pattern, which allowed exactly 3 digits (`{3}`, now `{3,}`). Rahul fixed the schema on Oct 15. Ids past 999 are now
   valid, and load tests above 999 devices are allowed ([L-ids](decisions/log.md)).
 
 ## Rates and ceilings
