@@ -1,6 +1,6 @@
 # Reliability / DevOps
 
-**Owner:** Aryan Singh · **Backup:** Chih-Liang Wang
+**Pod:** Reliability/DevOps. [docs/plan/tasks.md](../../docs/plan/tasks.md) lists the people, and [`.github/CODEOWNERS`](../../.github/CODEOWNERS) requests their reviews.
 
 Owns the Docker environment, CI, health metrics, failure injection, recovery
 tests, the runbook, profiling support, and demo reliability.

@@ -1,6 +1,6 @@
 # Ingestion
 
-**Owner:** Chih-Liang Wang · **Backup:** Yiting Chen
+**Pod:** Ingestion. [docs/plan/tasks.md](../../docs/plan/tasks.md) lists the people, and [`.github/CODEOWNERS`](../../.github/CODEOWNERS) requests their reviews.
 
 `connector.py` reads the emulator's TCP stream and produces every line to
 `raw-events` unmutated, with the headers from `docs/contracts/raw-events.md`, and

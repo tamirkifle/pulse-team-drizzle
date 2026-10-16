@@ -1,6 +1,6 @@
 # Runbook
 
-Owner: Aryan Singh (Reliability / DevOps). Three of the four rules below come
+Owner: the Reliability/DevOps pod. Three of the four rules below come
 from behaviour the emulator does **not** document. All were measured.
 
 ## Rules for any measured run
@@ -48,26 +48,12 @@ reconciliation honest.
 
 ## Measured facts
 
-| Fact | Value | When |
-|---|---|---|
-| `soak-200` actual rate | 144 ev/s in Docker, 159 native (nominal is 200) | 2026-10-09 |
-| Scale ceiling | 2000 devices → 1408 ev/s at 8.5 % CPU; not a wall | 2026-10-09 |
-| Emulator footprint | 17 MB RAM, 2.6 % CPU at 200 devices; image 153 MB | 2026-10-09 |
-| Docker Desktop allocation | 3.83 GB on an 8 GB laptop, **not** 8 GB | 2026-10-09 |
-| Reconciliation | 50 missing seq = 27 dropout + 5 malformed + 18 late, exact | 2026-10-05 |
-| Untrustworthy share | 29.7 % of stream; only 3.4 % *looked* like loss | 2026-10-05 |
-| Device ids above 999 | `pulse-dev-1000` failed `schema.json` `^pulse-dev-[0-9]{3}$`. Rahul fixed the pattern to `{3,}` on 2026-10-15 | 2026-10-12 |
+Measured numbers live in [benchmarks.md](benchmarks.md#tests), so there is one copy.
+The ones this runbook relies on are rows T40 (emulator rate and footprint, Docker Desktop allocation), T09 (reconciliation, untrustworthy share) and T41 (stack footprint). Device ids above 999 are valid since Rahul's Oct 15 schema fix ([L-ids](decisions/log.md)).
 
 ## Measured stack footprint
 
-Core stack idling at `normal-10`, measured 2026-10-14 with `make mem`:
-
-| Container | Memory | Ceiling |
-|---|---|---|
-| `pulse-kafka` | 431 MB | 1 GB |
-| `pulse-emulator` | 16 MB | 256 MB |
-| `pulse-connector` | 14 MB | 256 MB |
-| **Total** | **461 MB** | of 3.83 GB available to Docker |
+The core stack (Kafka, emulator, connector) idles at 461 MB with `make mem` ([T41](benchmarks.md#tests)).
 
 So the **core** stack is comfortable even on an 8 GB laptop. The open question is
 what Flink (JobManager + TaskManager), TimescaleDB, Prometheus and Grafana add on

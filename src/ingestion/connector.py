@@ -2,7 +2,7 @@
 """
 Pulse TCP connector - Ingestion pod (ING-02).
 
-Owner: Ingestion (Chih-Liang). Produces every line read from the emulator to
+Owner: the Ingestion pod. Produces every line read from the emulator to
 raw-events, unmutated, with the contract's headers, and records its own
 connection life in ingest-ledger.
 

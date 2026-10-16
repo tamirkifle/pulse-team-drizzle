@@ -1,7 +1,7 @@
 # Pulse Architecture
 
 How Pulse moves wearable telemetry from the emulator to a live view, and why each part
-is there. Owner: Aryan Singh (Reliability / DevOps).
+is there. Owner: the Reliability/DevOps pod.
 
 ## Pipeline
 
@@ -120,26 +120,36 @@ Agreed with the partner on Oct 15. Grafana only, no custom front end, and no mor
 
 ## Decisions
 
-### Approved by the partner
+Architecture decisions are in [`docs/decisions/adr/`](../decisions/adr/), one file each:
 
-| Decision | What we chose |
-|---|---|
-| Ingest boundary | Thin connector → `raw-events`, a separate validator, a watchdog that reconnects on silent eviction, and the ingest ledger |
-| Correctness model | Event identity is `(source, run, device, seq)`. Idempotent upsert, a 10 s lateness bound (late events are flagged, not dropped), and every `seq` reconciled |
-| Storage and freshness | TimescaleDB with a latest-state table, and Grafana at a 1 s refresh |
-| Run boundary | `POST /profile` starts a run and resets every device to `seq` 1. Anything before it is warm-up |
-| Source of truth | The emulator's `schema.json` defines fields and ranges, not the original plan |
-
-### Proposed, to confirm at Gate 1
-
-| Question | Proposal | Why |
+| ADR | Decision | Status |
 |---|---|---|
-| What is the Validator built in? | Python, in the shared `pulse-py` image, using `jsonschema` against `schema.json` | The contract is already JSON Schema, 143 ev/s is a light load, and it keeps Flink risk (R1) away from the DLQ |
-| Who triggers a replay? | An operator, with `pulsectl dlq replay`. No automatic loop | The upsert on `(source, run, device, seq)` makes a repeated replay harmless, so there is nothing more to build |
-| Which environment produces which number? | Every Section 9 number comes from the demo laptop: `soak-200`, full Compose stack, 30-min run. M5 is timed on a clean laptop by someone who did not write the setup. CI produces no numbers | One machine means one set of conditions, and the reported numbers match what the Expo shows |
-| How small can the demo profile get? | The core pipeline only: no Spark, no `tools`. Size it with `make mem` once Flink and TimescaleDB are in Compose | Spark is not needed on Dec 8, and the profile must fit the smallest laptop on the team |
+| [0001](../decisions/adr/0001-ingest-boundary.md) | Ingest boundary: thin connector, durable `raw-events`, watchdog, ingest ledger | Accepted |
+| [0002](../decisions/adr/0002-correctness-model.md) | Correctness model: identity `(source_id, run_id, device_id, seq)`, run = `POST /profile`, upsert, 10 s lateness bound, one outcome per seq | Accepted |
+| [0003](../decisions/adr/0003-storage-and-freshness.md) | Storage and freshness: TimescaleDB, `device_state`, Grafana at 1 s | Accepted |
+| [0004](../decisions/adr/0004-ingestion-stack.md) | Ingestion stack: Python connector, validator in Python with `jsonschema` | Draft |
+| [0005](../decisions/adr/0005-event-log.md) | Event log: Kafka (KRaft), one broker, four topics | Accepted |
+| [0006](../decisions/adr/0006-stream-processing-stack.md) | Stream processing: Flink primary, Spark for the comparison only, Plan B on Oct 23 | Accepted |
+| [0007](../decisions/adr/0007-observability.md) | Observability: Prometheus for pipeline health, separate from business data | Accepted |
+| [0008](../decisions/adr/0008-deployment.md) | Deployment: Docker Compose, one host, profiles | Accepted |
+| [0009](../decisions/adr/0009-dlq-replay-path.md) | DLQ replay: operator-triggered re-publish to `raw-events` | Draft |
+
+Smaller decisions are rows in the [decision log](../decisions/log.md):
+
+- the schema contract
+- ids above 999
+- dashboard scope
+- failure scenarios
+- topic keys (L-keys, Draft)
+- the measurement environment (Draft)
+- the demo profile (Draft)
+
+Topic keys: the diagram above shows the topics, and their keys follow L-keys in the
+decision log (Draft). The data topics are keyed by `device_id`. Message shapes are
+in the [contracts](../contracts/README.md), and the Compose services are in
+[deployment](deployment.md).
 
 ## Measured numbers
 
-The measured baseline and the stack footprint live in
-[`docs/runbook.md`](../runbook.md#measured-facts), so there is one copy.
+Every measured number, including the baseline and the stack footprint, lives in
+[`docs/benchmarks.md`](../benchmarks.md#tests), so there is one copy.
