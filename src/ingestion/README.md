@@ -1,6 +1,6 @@
 # Ingestion
 
-**Owner:** Chih-Liang Wang · **Backup:** Yiting Chen
+**Owners:** Tamir Yirga, Chih-Liang Wang · **Backup:** Yiting Chen
 
 `connector.py` is a **placeholder**. It connects, reads lines, and produces them
 to `raw-events` with `device_id` as the key. Replace the marked `TODO` sections.
