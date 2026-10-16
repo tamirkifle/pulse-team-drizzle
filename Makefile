@@ -1,0 +1,59 @@
+# Pulse - Team Drizzle
+.DEFAULT_GOAL := help
+COMPOSE := docker compose
+
+help:            ## show this help
+	@grep -hE '^[a-z-]+:.*?##' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n",$$1,$$2}'
+
+up:              ## start the core stack (emulator + kafka + topics + connector)
+	$(COMPOSE) up -d --build
+	@$(MAKE) --no-print-directory ports
+
+tools:           ## start the core stack plus the operator console
+	$(COMPOSE) --profile tools up -d --build
+	@echo "  console  http://localhost:$${CONSOLE_PORT:-8080}"
+
+down:            ## stop everything, keep volumes
+	$(COMPOSE) down
+
+clean:           ## stop everything and delete volumes
+	$(COMPOSE) down -v
+
+logs:            ## follow all logs
+	$(COMPOSE) logs -f
+
+topics:          ## list the kafka topics
+	$(COMPOSE) exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
+
+tail-raw:        ## tail raw-events
+	$(COMPOSE) exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
+	  --bootstrap-server localhost:9092 --topic raw-events --max-messages 10
+
+counts:          ## how many messages are in each topic
+	@for t in raw-events ingest-ledger valid-events dlq-events; do \
+	  n=$$($(COMPOSE) exec -T kafka /opt/kafka/bin/kafka-get-offsets.sh \
+	       --bootstrap-server localhost:9092 --topic $$t 2>/dev/null | awk -F: '{s+=$$3} END{print s+0}'); \
+	  printf "  %-14s %6s messages\n" "$$t" "$$n"; done
+
+reset:           ## RULE 1 - clear injected failures before a measured run
+	@curl -s -X POST localhost:$${EMULATOR_CONTROL_PORT:-9001}/reset && echo "  failures cleared"
+
+preflight:       ## RULE 3 - confirm no stale process is holding our ports
+	@for p in 9000 9001 29092 8080; do \
+	  if lsof -nP -iTCP:$$p -sTCP:LISTEN >/dev/null 2>&1; then \
+	    echo "  port $$p IS IN USE:"; lsof -nP -iTCP:$$p -sTCP:LISTEN | tail -n +2 | sed 's/^/    /'; \
+	  else echo "  port $$p free"; fi; done
+
+mem:             ## what the stack is actually using
+	@docker info --format '  docker allocation: {{.MemTotal}} bytes' 2>/dev/null
+	@docker stats --no-stream --format '  {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}'
+
+ports:           ## where everything is
+	@echo "  emulator data     tcp  localhost:$${EMULATOR_DATA_PORT:-9000}   (in-network: emulator:9000)"
+	@echo "  emulator control  http localhost:$${EMULATOR_CONTROL_PORT:-9001} (in-network: emulator:9001)"
+	@echo "  kafka             tcp  localhost:$${KAFKA_PORT:-29092}          (in-network: kafka:9092)"
+
+config:          ## validate docker-compose.yml
+	$(COMPOSE) config -q && echo "  docker-compose.yml is valid"
+
+.PHONY: help up tools down clean logs topics tail-raw counts reset preflight mem ports config

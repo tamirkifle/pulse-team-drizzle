@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pulse Console</title>
+<style>
+/* No external fonts or CDNs: this has to run with wifi off on demo day. */
+:root{
+  --bg:#F1F4F5; --panel:#FFFFFF; --panel2:#E8EEF0; --line:#D5DFE3;
+  --fg:#111A1F; --muted:#54676F;
+  --accent:#0C7A74; --accent-bg:rgba(12,122,116,.10);
+  --ok:#1C7A4C; --warn:#8E5E00; --bad:#A93A2C; --drift:#5F4699;
+  --ok-bg:rgba(28,122,76,.12); --warn-bg:rgba(142,94,0,.12);
+  --bad-bg:rgba(169,58,44,.12); --drift-bg:rgba(95,70,153,.12);
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){ :root{
+  --bg:#0C1316; --panel:#121B1F; --panel2:#19242A; --line:#24333A;
+  --fg:#E2ECEF; --muted:#8BA0A8;
+  --accent:#49CFC2; --accent-bg:rgba(73,207,194,.13);
+  --ok:#4FBE83; --warn:#DDA23E; --bad:#E57761; --drift:#A68BF0;
+  --ok-bg:rgba(79,190,131,.14); --warn-bg:rgba(221,162,62,.14);
+  --bad-bg:rgba(229,119,97,.14); --drift-bg:rgba(166,139,240,.14);
+  color-scheme:dark;
+}}
+.ic{width:14px;height:14px;flex:none;stroke:currentColor;stroke-width:1.9;fill:none;
+  stroke-linecap:round;stroke-linejoin:round;vertical-align:-2.5px}
+.ic.lg{width:15px;height:15px}
+.ic.sm{width:12px;height:12px;vertical-align:-1.5px}
+.tile .k .ic{vertical-align:-2px;margin-right:5px;opacity:.8}
+.panel>h2 .ic,.grp>h3 .ic{margin-right:7px;opacity:.85}
+.pill .ic{margin-right:1px;opacity:.75}
+button .ic{margin-right:6px}
+td.c .ic{margin-right:7px;opacity:.9}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
+.mono{font-family:var(--mono)}
+
+/* ---------- header ---------- */
+header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+  padding:12px 18px;background:var(--panel);border-bottom:1px solid var(--line);
+  position:sticky;top:0;z-index:20}
+.brand{font-weight:650;letter-spacing:-.02em;font-size:16px;margin-right:4px}
+.brand span{color:var(--accent)}
+.pill{display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);font-size:11.5px;
+  padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--panel2);color:var(--muted)}
+.pill b{color:var(--fg);font-weight:500}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--muted);flex:none}
+.dot.on{background:var(--ok);box-shadow:0 0 0 3px var(--ok-bg)}
+.dot.off{background:var(--bad);box-shadow:0 0 0 3px var(--bad-bg)}
+.spacer{flex:1}
+
+/* ---------- layout ---------- */
+.shell{display:grid;grid-template-columns:252px 1fr;gap:14px;padding:14px;align-items:start}
+@media (max-width:900px){.shell{grid-template-columns:1fr}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:9px;overflow:hidden;min-width:0}
+.panel>h2{margin:0;padding:10px 14px;font-size:11px;font-family:var(--mono);letter-spacing:.09em;
+  text-transform:uppercase;color:var(--muted);font-weight:400;border-bottom:1px solid var(--line);
+  background:var(--panel2);display:flex;align-items:center;gap:8px}
+.panel>h2 em{font-style:normal;margin-left:auto;color:var(--muted);text-transform:none;letter-spacing:0}
+.pad{padding:13px 14px}
+
+/* ---------- controls ---------- */
+.grp{padding:12px 14px;border-bottom:1px solid var(--line)}
+.grp:last-child{border-bottom:0}
+.grp>h3{margin:0 0 9px;font-size:10.5px;font-family:var(--mono);letter-spacing:.08em;
+  text-transform:uppercase;color:var(--muted);font-weight:400}
+.row{display:flex;gap:6px;flex-wrap:wrap}
+button{font:inherit;font-size:12.5px;padding:7px 11px;border-radius:6px;cursor:pointer;
+  background:var(--panel2);color:var(--fg);border:1px solid var(--line);transition:.12s;
+  font-family:var(--mono)}
+button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+button:active:not(:disabled){transform:translateY(1px)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.p{background:var(--accent-bg);border-color:var(--accent);color:var(--accent)}
+button.wide{flex:1;justify-content:center}
+button.on{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+button.danger:hover{border-color:var(--bad);color:var(--bad)}
+label.f{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--muted);
+  font-family:var(--mono);margin-top:8px}
+input[type=number],select{font:inherit;font-family:var(--mono);font-size:12px;padding:5px 7px;width:74px;
+  background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:5px}
+select{width:auto;flex:1}
+
+/* ---------- stat tiles ---------- */
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:1px;background:var(--line)}
+.tile{background:var(--panel);padding:13px 14px;min-width:0}
+.tile .k{font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.tile .v{font-family:var(--mono);font-size:24px;font-weight:500;letter-spacing:-.02em;margin-top:5px;
+  font-variant-numeric:tabular-nums}
+.tile .s{font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:2px}
+.tile.ok .v{color:var(--ok)} .tile.bad .v{color:var(--bad)}
+.tile.warn .v{color:var(--warn)} .tile.drift .v{color:var(--drift)}
+
+/* ---------- info tips ---------- */
+.inf{display:inline-flex;align-items:center;justify-content:center;width:13px;height:13px;flex:none;
+  border:1px solid var(--line);border-radius:50%;background:var(--panel2);color:var(--muted);
+  font:600 9px/1 var(--sans);cursor:help;margin-left:6px;vertical-align:1px;
+  text-transform:none;letter-spacing:0;-webkit-user-select:none;user-select:none}
+.inf:hover,.inf:focus-visible{border-color:var(--accent);color:var(--accent);outline:none}
+button .inf{margin-left:7px}
+#tip{position:fixed;z-index:100;max-width:330px;padding:9px 11px;border-radius:7px;
+  background:var(--panel);border:1px solid var(--line);color:var(--fg);
+  font:11.5px/1.55 var(--mono);box-shadow:0 10px 30px rgba(0,0,0,.26);
+  pointer-events:none;opacity:0;transition:opacity .1s;white-space:normal;left:0;top:0}
+#tip.on{opacity:1}
+#tip b{color:var(--accent);font-weight:600}
+#tip code{color:var(--warn)}
+
+/* ---------- device grid ---------- */
+.devs{display:flex;flex-wrap:wrap;gap:4px}
+.dev{width:19px;height:19px;border-radius:4px;background:var(--ok-bg);border:1px solid transparent;
+  position:relative;cursor:default}
+.dev.live{background:var(--ok-bg);border-color:var(--ok)}
+.dev.dark{background:var(--bad-bg);border-color:var(--bad)}
+.dev.drift{background:var(--drift-bg);border-color:var(--drift)}
+.dev.lost::after{content:"";position:absolute;inset:4px;border-radius:2px;background:var(--bad)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:11px;font-family:var(--mono);font-size:11px;color:var(--muted)}
+.legend i{width:9px;height:9px;border-radius:3px;display:inline-block;margin-right:5px;vertical-align:-1px;border:1px solid}
+.lg-live i{background:var(--ok-bg);border-color:var(--ok)}
+.lg-dark i{background:var(--bad-bg);border-color:var(--bad)}
+.lg-drift i{background:var(--drift-bg);border-color:var(--drift)}
+
+/* ---------- feeds ---------- */
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+@media (max-width:1050px){.cols{grid-template-columns:1fr}}
+.feed{height:310px;overflow-y:auto;font-family:var(--mono);font-size:11.5px}
+.ev{display:flex;gap:9px;padding:5px 14px;border-bottom:1px solid var(--line);white-space:nowrap}
+.ev:last-child{border-bottom:0}
+.ev .d{color:var(--accent);flex:none}
+.ev .q{color:var(--muted);flex:none}
+.ev.dirty{background:var(--drift-bg)}
+.ev.unparsed{background:var(--bad-bg)}
+.evrow{border-bottom:1px solid var(--line)}
+.evrow:last-child{border-bottom:0}
+.evrow .ev{border-bottom:0;cursor:pointer}
+.evrow .ev:hover{background:var(--panel2)}
+.ev .t0{color:var(--muted);flex:none}
+.ev .chev{color:var(--muted);flex:none;margin-left:auto;padding-left:10px}
+.payload{display:none;padding:9px 14px 12px;background:var(--bg);
+  border-top:1px dashed var(--line);white-space:pre-wrap;word-break:break-all;
+  font-size:11px;line-height:1.6;color:var(--fg)}
+.evrow.open .payload{display:block}
+.payload .lbl{display:block;color:var(--muted);font-size:10px;letter-spacing:.07em;
+  text-transform:uppercase;margin:0 0 4px}
+.payload .lbl+div{margin-bottom:9px}
+.payload .k{color:var(--accent)}
+.payload .bad{color:var(--bad)}
+.payload .new{color:var(--drift)}
+.iss{padding:8px 14px;border-bottom:1px solid var(--line);border-left:3px solid var(--muted)}
+.iss:last-child{border-bottom:0}
+.iss.bad{border-left-color:var(--bad)} .iss.warn{border-left-color:var(--warn)}
+.iss.drift{border-left-color:var(--drift)}
+.iss .h{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.iss .cls{font-weight:600}
+.iss.bad .cls{color:var(--bad)} .iss.warn .cls{color:var(--warn)} .iss.drift .cls{color:var(--drift)}
+.iss .tm{color:var(--muted);font-size:10.5px;margin-left:auto}
+.iss .dv{color:var(--accent)}
+.iss .tx{color:var(--fg);margin-top:3px;white-space:normal;word-break:break-word}
+.iss .dt{color:var(--muted);font-size:10.5px;margin-top:2px;white-space:normal}
+.empty{padding:26px 14px;text-align:center;color:var(--muted);font-family:var(--mono);font-size:11.5px}
+
+/* ---------- tables ---------- */
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{text-align:left;padding:7px 14px;border-bottom:1px solid var(--line)}
+tbody tr:last-child td{border-bottom:0}
+th{font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;
+  color:var(--muted);font-weight:400}
+td.n{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:right;width:62px}
+td.c{font-family:var(--mono);font-size:11.5px}
+tr.z td{color:var(--muted);opacity:.6}
+.sev-bad td.c{color:var(--bad)} .sev-warn td.c{color:var(--warn)} .sev-drift td.c{color:var(--drift)}
+
+/* ---------- toast ---------- */
+#toast{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:60}
+.tst{background:var(--panel);border:1px solid var(--accent);border-left-width:3px;border-radius:7px;
+  padding:9px 13px;font-family:var(--mono);font-size:12px;max-width:330px;
+  box-shadow:0 8px 24px -10px rgba(0,0,0,.4);animation:in .18s ease-out}
+.tst.err{border-color:var(--bad);color:var(--bad)}
+@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
+<symbol id="i-signal" viewBox="0 0 24 24"><path d="M4 18v-3M9 18v-7M14 18v-11M19 18V4"/></symbol>
+<symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 14 9 5 9-5"/></symbol>
+<symbol id="i-watch" viewBox="0 0 24 24"><rect x="6" y="7" width="12" height="10" rx="2.5"/><path d="M9 7V4h6v3M9 17v3h6v-3"/></symbol>
+<symbol id="i-hash" viewBox="0 0 24 24"><path d="M5 9h14M5 15h14M10 4 8 20M16 4l-2 16"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+<symbol id="i-pulse" viewBox="0 0 24 24"><path d="M2 12h4l3-8 4 16 3-8h6"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5 19 12 8 18.5Z"/></symbol>
+<symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.8"/></symbol>
+<symbol id="i-rotate" viewBox="0 0 24 24"><path d="M20.5 12a8.5 8.5 0 1 1-2.5-6"/><path d="M20.5 3.5V9H15"/></symbol>
+<symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2.2"/><circle cx="15" cy="12" r="2.2"/><circle cx="7" cy="17" r="2.2"/></symbol>
+<symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></symbol>
+<symbol id="i-gauge" viewBox="0 0 24 24"><path d="M3.5 18a9 9 0 1 1 17 0"/><path d="m12 14 4.5-4.5"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7.5 3v6c0 5-3.2 8.3-7.5 9.5C7.7 20.3 4.5 17 4.5 12V6L12 3Z"/><path d="m8.8 12 2.2 2.2 4.2-4.2"/></symbol>
+<symbol id="i-xcircle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m15 9-6 6M9 9l6 6"/></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.5 2.5 20.5h19L12 3.5Z"/><path d="M12 10v4.5M12 17.8h.01"/></symbol>
+<symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5V8Z"/><path d="m3 8 9 5 9-5M12 13v8"/></symbol>
+<symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></symbol>
+<symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></symbol>
+<symbol id="i-octagon" viewBox="0 0 24 24"><path d="M8.2 2.5h7.6l5.7 5.7v7.6l-5.7 5.7H8.2l-5.7-5.7V8.2l5.7-5.7Z"/><path d="M12 7.5v5.5M12 16.5h.01"/></symbol>
+<symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.2"/><path d="M3 10h18M9.5 10v10"/></symbol>
+<symbol id="i-filecheck" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="M14 3v5h5"/><path d="m9.2 14.5 2 2 3.8-4"/></symbol>
+<symbol id="i-wifioff" viewBox="0 0 24 24"><path d="m3 3 18 18"/><path d="M5 11.5a13 13 0 0 1 3.5-2.4M19 11.5a13 13 0 0 0-6.5-3"/><path d="M8.6 15.1A6.5 6.5 0 0 1 11 13.6M12 19h.01"/></symbol>
+<symbol id="i-filex" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="M14 3v5h5"/><path d="m10 13.5 4 4M14 13.5l-4 4"/></symbol>
+<symbol id="i-gap" viewBox="0 0 24 24"><path d="M3 12h5M16 12h5"/><path d="M10.5 12h.01M13 12h.01"/><path d="M8 9v6M16 9v6"/></symbol>
+<symbol id="i-tag" viewBox="0 0 24 24"><path d="M3 11.5V3.5h8L21 13.5l-8 8L3 11.5Z"/><circle cx="7.5" cy="8" r="1.4"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11.5" height="11.5" rx="2.2"/><path d="M5 15.5V5.5a2 2 0 0 1 2-2h10"/></symbol>
+<symbol id="i-flask" viewBox="0 0 24 24"><path d="M10 3h4M11 3v6L5 19a1.6 1.6 0 0 0 1.4 2.4h11.2A1.6 1.6 0 0 0 19 19l-6-10V3"/><path d="M7.8 15h8.4"/></symbol>
+<symbol id="i-dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/></symbol>
+</defs></svg>
+
+<header>
+  <div class="brand">Pulse <span>Console</span></div>
+  <span class="pill"><i class="dot" id="dot"></i><svg class="ic" aria-hidden="true"><use href="#i-signal"/></svg><span id="conn">connecting</span><span class="inf" data-t="<b>Link health.</b> Two separate links feed this page. <b>stream connected</b> = the console server is reading the emulator's TCP feed on :9000. <b>console disconnected</b> = this browser's own SSE link to the console server dropped, so every number on the page is frozen until it reconnects. Cross-check against <code>uptime</code> vs <code>observed</code>: if those diverge, the control poll died."></span></span>
+  <span class="pill"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg> profile <b id="st-profile">-</b><span class="inf" data-t="<b>Active fleet profile.</b> normal-10 / normal-50 / soak-200 = that many devices at 1 event per second each. Changing profile rebuilds the fleet and <b>resets every device's seq to 1</b>, which the detector sees as a discontinuity - always restart a measured run after switching."></span></span>
+  <span class="pill"><svg class="ic" aria-hidden="true"><use href="#i-watch"/></svg> devices <b id="st-devices">-</b><span class="inf" data-t="<b>Simulated wearables currently running</b> in the emulator. Each one owns its own seq counter, vitals drift and dropout state."></span></span>
+  <span class="pill"><svg class="ic" aria-hidden="true"><use href="#i-hash"/></svg> emitted <b id="st-emitted">-</b><span class="inf" data-t="<b>Events the emulator says it has produced</b> since start - the producer's own count. Polled from the control API on :9001, <b>not</b> from the data stream. If that poll fails this number goes stale while data keeps arriving, so <code>emitted</code> can read lower than <code>received</code>. A gap between the two is a reporting artifact, not loss."></span></span>
+  <span class="pill"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg> uptime <b id="st-uptime">-</b><span class="inf" data-t="<b>Seconds since the emulator process started.</b> Also from the control API, so it goes stale together with <code>emitted</code>. Compare it to <code>observed</code> in the Trust panel: if uptime is far behind observed, the control poll has been dead for that difference."></span></span>
+  <div class="spacer"></div>
+  <span class="pill"><svg class="ic" aria-hidden="true"><use href="#i-pulse"/></svg> in <b id="st-rate">0</b> ev/s<span class="inf" data-t="<b>Events per second arriving at the detector</b> right now, whole fleet combined. Divide by device count to get per-device cadence. At soak-200 that should be ~1.0/s per device; if it is well under, the producer is pacing-starved and devices can idle past the 3 s silence threshold, producing false L3 alarms."></span></span>
+</header>
+
+<div class="shell">
+
+  <!-- ============ CONTROLS ============ -->
+  <aside class="panel">
+    <h2><svg class="ic lg" aria-hidden="true"><use href="#i-sliders"/></svg>Control</h2>
+
+    <div class="grp">
+      <h3><svg class="ic sm" aria-hidden="true"><use href="#i-play"/></svg>Stream<span class="inf" data-t="<b>Emission control.</b> Starts and stops the emulator's TCP output. Stopping does <b>not</b> clear injected failures and does <b>not</b> reset detector counters - it just pauses production. While stopped, the silence watchdog will mark every device dark."></span></h3>
+      <div class="row">
+        <button class="wide p" data-act="start"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>start<span class="inf" data-t="<b>POST /start.</b> Begins producing events at the active profile's rate. Devices resume from their current seq - starting does not reset sequence numbers."></span></button>
+        <button class="wide" data-act="stop"><svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg>stop<span class="inf" data-t="<b>POST /stop.</b> Halts production. Devices keep their seq, injected failure state and the late buffer. Expect a burst of L3 SILENT a few seconds after stopping - that is the watchdog doing its job, not loss."></span></button>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <button class="wide danger" data-act="reset"><svg class="ic" aria-hidden="true"><use href="#i-rotate"/></svg>reset all failures<span class="inf" data-t="<b>POST /reset.</b> Ends every active dropout, empties the late buffer, cancels remaining corrupt payloads and closes any schema-change window. Writes a dropout_end record to the control record for each device it un-silenced. Does <b>not</b> touch the detector's counters - use <b>clear counters</b> for that. Run this first for a reproducible baseline."></span></button>
+      </div>
+    </div>
+
+    <div class="grp">
+      <h3><svg class="ic sm" aria-hidden="true"><use href="#i-layers"/></svg>Profile<span class="inf" data-t="<b>Fleet size.</b> Each preset rebuilds the fleet at 1 event/sec per device: 10 = normal-10, 50 = normal-50, 200 = soak-200. Bigger fleets are the stress case - the detector's 3 s silence threshold assumes 1 Hz per device, so a fleet the producer cannot sustain at 1 Hz will trip false L3 alarms."></span></h3>
+      <div class="row">
+        <button data-profile="normal-10">10</button>
+        <button data-profile="normal-50">50</button>
+        <button data-profile="soak-200">200</button>
+      </div>
+      <label class="f">custom<span class="inf" data-t="<b>Arbitrary device count</b>, 1-5000, applied at 1 event/sec per device. Same effect as a preset: fleet rebuilt, every seq back to 1."></span>
+        <input type="number" id="pc" value="400" min="1" max="5000">
+        <button id="pcGo">apply</button>
+      </label>
+      <div class="dt" style="font-family:var(--mono);font-size:10.5px;color:var(--warn);margin-top:7px;line-height:1.45">
+        changing profile resets every seq to 1
+      </div>
+    </div>
+
+    <div class="grp">
+      <h3><svg class="ic sm" aria-hidden="true"><use href="#i-zap"/></svg>Inject failure<span class="inf" data-t="<b>Ground-truth generator.</b> A clean run proves nothing - there is nothing to detect. Each button makes the emulator misbehave in one known way <b>and</b> writes exactly what it did to control-record.jsonl. You then compare the detector's classification against that record. That comparison is the whole verification story."></span></h3>
+      <div class="row">
+        <button class="wide" data-inj="dropout"><svg class="ic" aria-hidden="true"><use href="#i-wifioff"/></svg>dropout<span class="inf" data-t="<b>Device goes dark</b> for <code>window s</code> seconds. One device, picked at random unless named. Its internal seq <b>keeps counting</b> while silent, so the events produced during the window are genuinely lost. Expect <b>L3 SILENT</b> while dark, then <b>L2 SEQ_GAP</b> on recovery. If you get L3 without L2, it was not a dropout - it was a transport stall."></span></button>
+        <button class="wide" data-inj="corrupt"><svg class="ic" aria-hidden="true"><use href="#i-flask"/></svg>corrupt<span class="inf" data-t="<b>Replaces the next <code>count</code> events with garbage</b>, mode=mixed. Each one is either an unparseable line or valid JSON holding a physiologically impossible value. Expect <b>L1 PARSE_FAIL</b> and <b>L4 POISON</b>. The corrupt line replaces the device's real event, so that reading is gone either way."></span></button>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <button class="wide" data-inj="late"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>late<span class="inf" data-t="<b>Holds back <code>count</code> events by 5 seconds</b> (the delay is fixed at 5 s in this button, it does not read the window box). Delayed events keep their original ts and seq, so arrival order no longer matches event order. The detector allows 2 s of lateness, so a 5 s delay lands past the watermark: expect <b>L6 LATE_DROP</b>."></span></button>
+        <button class="wide" data-inj="schema-change"><svg class="ic" aria-hidden="true"><use href="#i-tag"/></svg>schema<span class="inf" data-t="<b>Renames required fields for <code>window s</code> seconds</b> - heart_rate_bpm becomes hr_bpm, and so on. The JSON still parses, the row still arrives, but the contract is broken and a naive consumer writes NULLs. Expect <b>L5 SCHEMA_DRIFT</b>. This is the silent killer: nothing errors, the data just quietly turns to nulls."></span></button>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <button class="wide p" data-inj="combined"><svg class="ic" aria-hidden="true"><use href="#i-zap"/></svg>combined (all four)<span class="inf" data-t="<b>Fires all four at once</b> with its own hardcoded defaults - it <b>ignores</b> the window and count boxes. Dropout 12 s, 6 corrupt payloads, 8 late events delayed 4 s, schema drift for 10 s. Use it for the realistic case where failures overlap; use the single buttons when you want one clean cause-and-effect pair to verify."></span></button>
+      </div>
+      <label class="f">window&nbsp;s<span class="inf" data-t="<b>Duration in seconds</b>, used only by <b>dropout</b> and <b>schema</b>. Ignored by corrupt, by late, and by combined. Longer window = more lost events for dropout, more drifted rows for schema."></span> <input type="number" id="win" value="12" min="1" max="120"></label>
+      <label class="f">count<span class="inf" data-t="<b>How many events to damage</b>, used only by <b>corrupt</b> and <b>late</b>. Ignored by dropout, by schema, and by combined. This is an exact number, which makes it the easiest injection to reconcile against the detector."></span> <input type="number" id="cnt" value="6" min="1" max="200"></label>
+    </div>
+
+    <div class="grp">
+      <h3><svg class="ic sm" aria-hidden="true"><use href="#i-gauge"/></svg>Detector<span class="inf" data-t="<b>The observer, not the emulator.</b> Everything under Trust, Devices, Issues and Failure classes is the detector's independent opinion, built only from what arrived on the wire. It never reads the emulator's internal state - that is what makes the comparison against the control record meaningful."></span></h3>
+      <div class="row">
+        <button class="wide" id="detReset"><svg class="ic" aria-hidden="true"><use href="#i-rotate"/></svg>clear counters<span class="inf" data-t="<b>Zeroes the detector's memory</b>: L1-L7 counts, the issue feed, the trust tiles and the observed window. The emulator keeps running untouched. Use this right before a measured run so warm-up noise does not contaminate the numbers."></span></button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ============ MAIN ============ -->
+  <main style="min-width:0">
+
+    <section class="panel">
+      <h2><svg class="ic lg" aria-hidden="true"><use href="#i-shield"/></svg>Trust<span class="inf" data-t="<b>The headline question: how much of this data can you believe?</b> Every event lands in exactly one of three buckets - clean, never delivered, or delivered-but-unusable. <code>observed</code> is how long the detector has been watching since its counters were last cleared, which is why it can disagree with the emulator's uptime."></span> <em id="window">0.0 s observed</em></h2>
+      <div class="tiles">
+        <div class="tile ok"><div class="k"><svg class="ic sm" aria-hidden="true"><use href="#i-shield"/></svg>clean<span class="inf" data-t="<b>Events you can use.</b> Parsed as JSON, every required field present with the right name, all values physiologically plausible, seq contiguous with the previous event from that device, and arrived within the 2 s lateness allowance. Percentage is of <b>fleet produced</b>, not of what arrived - so undelivered events count against it."></span></div><div class="v" id="t-clean">0</div><div class="s" id="t-cleanp">0% of produced</div></div>
+        <div class="tile bad"><div class="k"><svg class="ic sm" aria-hidden="true"><use href="#i-xcircle"/></svg>never delivered<span class="inf" data-t="<b>Hard loss. L2 only.</b> Events the fleet provably produced that never reached the detector, counted from jumps in each device's seq. This is the only number that means data is actually gone. Note what it is <b>not</b>: an L3 SILENT alarm with no accompanying seq gap adds nothing here, because the stream paused and resumed without skipping a sequence number."></span></div><div class="v" id="t-lost">0</div><div class="s" id="t-lostp">0% hard loss</div></div>
+        <div class="tile warn"><div class="k"><svg class="ic sm" aria-hidden="true"><use href="#i-warn"/></svg>delivered, unusable<span class="inf" data-t="<b>Arrived, but you cannot trust it. L1 + L4 + L5 + L6.</b> The bytes made it across and then failed on quality: unparseable line, impossible value inside valid JSON, a required field renamed or missing, or an event that showed up after its window had already closed. This bucket is the dangerous one - a naive pipeline counts these as successful ingests."></span></div><div class="v" id="t-un">0</div><div class="s" id="t-unp">0% of delivered</div></div>
+        <div class="tile"><div class="k"><svg class="ic sm" aria-hidden="true"><use href="#i-box"/></svg>fleet produced<span class="inf" data-t="<b>Reconstructed from sequence numbers</b>, not taken from the emulator: for each device, (last seq seen - first seq seen + 1), summed across the fleet. <code>received</code> underneath is what actually arrived. The difference between the two <b>is</b> never-delivered. This is how the detector measures loss without trusting the thing it is measuring."></span></div><div class="v" id="t-exp">0</div><div class="s" id="t-del">0 received</div></div>
+      </div>
+    </section>
+
+    <section class="panel" style="margin-top:14px">
+      <h2><svg class="ic lg" aria-hidden="true"><use href="#i-grid"/></svg>Devices<span class="inf" data-t="<b>One square per device, live fleet health at a glance.</b> Colour is the device's current state; a filled centre is cumulative history. Watch for a whole block flipping dark at the same instant - that is a transport stall, not 200 devices failing independently."></span> <em id="devCount">0</em></h2>
+      <div class="pad">
+        <div class="devs" id="devs"></div>
+        <div class="legend">
+          <span class="lg-live"><i></i>live<span class="inf" data-t="Data arrived from this device within the last 3 seconds and its fields match the schema."></span></span>
+          <span class="lg-dark"><i></i>dark &gt;3s<span class="inf" data-t="<b>Nothing heard for over 3 seconds</b> from a device expected to emit at 1 Hz. A liveness state, not a loss count - it says the device went quiet, not that events vanished. At large fleets where the producer cannot hold 1 Hz, normal jitter can trip this."></span></span>
+          <span class="lg-drift"><i></i>schema drift<span class="inf" data-t="This device is currently sending rows with renamed or missing required fields. The rows parse and arrive, so nothing errors - they just stop meaning what the contract says."></span></span>
+          <span>filled centre = has lost events<span class="inf" data-t="<b>Sticky marker:</b> this device has had at least one confirmed seq gap since counters were cleared. It stays filled even after the device recovers, so you can see who was hit after the fact."></span></span>
+        </div>
+      </div>
+    </section>
+
+    <div class="cols">
+      <section class="panel">
+        <h2><svg class="ic lg" aria-hidden="true"><use href="#i-list"/></svg>Live stream<span class="inf" data-t="<b>Raw arrivals, newest first.</b> Each row is device, <code>#seq</code>, then the vitals: heart rate bpm, SpO2 %, skin temp C, battery %, activity, cumulative steps. Click any row to expand the exact payload as it came off the wire, including the field names - that is how you see schema drift with your own eyes. Rows tinted purple are drifted; red are unparseable."></span> <em>click a row for the full payload</em></h2>
+        <div class="feed" id="stream"><div class="empty">waiting for the emulator…</div></div>
+      </section>
+      <section class="panel">
+        <h2><svg class="ic lg" aria-hidden="true"><use href="#i-octagon"/></svg>Issues<span class="inf" data-t="<b>Every classification event the detector has logged</b>, newest first, timestamped against the observed window. Note that a silence produces <b>two</b> entries - one when the device goes dark, one when it recovers - so this count runs ahead of the failure-class counts. If issues is exactly 2x the L3 count and everything else is zero, every alarm opened and closed with no actual loss behind it."></span> <em id="issCount">0</em></h2>
+        <div class="feed" id="issues"><div class="empty">no issues detected yet</div></div>
+      </section>
+    </div>
+
+    <div class="cols">
+      <section class="panel">
+        <h2><svg class="ic lg" aria-hidden="true"><use href="#i-table"/></svg>Failure classes<span class="inf" data-t="<b>The severity ladder, L1 to L7.</b> L1, L2, L4, L5, L6 and L7 are verdicts on individual events. <b>L3 is the odd one out</b> - it is a watchdog state about a device, not a judgement on any event, which is why it can be large while hard loss stays at zero. Hover any row for what that class means and what causes it."></span></h2>
+        <table>
+          <thead><tr><th>Class</th><th>What it means</th><th class="n">Count</th></tr></thead>
+          <tbody id="classes"></tbody>
+        </table>
+      </section>
+      <section class="panel">
+        <h2><svg class="ic lg" aria-hidden="true"><use href="#i-filecheck"/></svg>Ground truth<span class="inf" data-t="<b>What the emulator admits it did.</b> Every injection appends a record here with an anomaly id, the target device, and the exact parameters - for a dropout it even records first_missing_seq. This is the answer key. The detector cannot see it. Verification = the numbers in Failure classes reconciling against the entries here."></span> <em>control-record.jsonl</em></h2>
+        <div class="feed" style="height:252px" id="truth"><div class="empty">nothing injected yet</div></div>
+      </section>
+    </div>
+
+  </main>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const CLS = {
+  L1:["PARSE_FAIL","malformed line, event unrecoverable","bad","filex",
+    "<b>The line is not valid JSON.</b> Truncated, double-encoded or outright garbage. "+
+    "The event is unrecoverable - there is nothing to parse, so the reading is gone. "+
+    "Counts as <b>delivered but unusable</b>: the bytes arrived, the data did not. "+
+    "Caused by the <b>corrupt</b> injection in malformed mode."],
+  L2:["SEQ_GAP","events that never reached us","bad","gap",
+    "<b>A device's seq jumped</b> - you saw 41 then 47, so 42-46 never arrived. "+
+    "This is the <b>only</b> class that proves hard loss, and it is what feeds the never-delivered tile. "+
+    "Because seq keeps counting during a dropout, a real dropout always leaves one of these behind. "+
+    "L3 without L2 means the stream paused, not that data was lost."],
+  L3:["SILENT","device stopped emitting","bad","wifioff",
+    "<b>A liveness alarm, not a loss count.</b> No data from this device for over 3 seconds when 1 Hz was "+
+    "expected. It fires once when the device goes dark and logs again when it recovers. "+
+    "It says nothing about whether events were lost - check L2 for that. "+
+    "<b>Beware:</b> the 3 s threshold is fixed and assumes 1 event/sec per device, so if the producer cannot "+
+    "sustain the fleet's rate, normal jitter trips this across every device at once."],
+  L4:["POISON","impossible value inside valid JSON","bad","flask",
+    "<b>Parses perfectly, means nothing.</b> A heart rate of 900 bpm, SpO2 of 3 %, a step counter that went "+
+    "backwards. Schema validation passes because the type is right; only a range check catches it. "+
+    "This is the class that silently poisons averages and dashboards downstream. "+
+    "Caused by the <b>corrupt</b> injection in out_of_range mode."],
+  L5:["SCHEMA_DRIFT","required field renamed or missing","drift","tag",
+    "<b>The contract broke without an error.</b> heart_rate_bpm arrives as hr_bpm, or a required field is simply "+
+    "absent, or an unknown field appears. The row parses and loads - straight into NULL columns. "+
+    "Nothing raises, nothing retries, and the loss only surfaces when someone queries the table weeks later. "+
+    "Caused by the <b>schema</b> injection."],
+  L6:["LATE_DROP","arrived past the watermark","warn","clock",
+    "<b>Arrived too late to be counted.</b> The event turned up more than 2 seconds after the watermark, by which "+
+    "point its time window had already closed and been emitted. The data is perfectly valid - it just missed its "+
+    "slot, so windowed aggregates are quietly wrong. "+
+    "Caused by the <b>late</b> injection; anything beyond 2 s of delay lands here."],
+  L7:["DUP_SEQ","same (device, seq) seen twice","warn","copy",
+    "<b>The same (device, seq) pair arrived twice.</b> Usually a producer retry or a reconnect replaying its "+
+    "buffer. Harmless if your sink is idempotent, a double-count if it is not - "+
+    "steps_cumulative and event totals are the usual casualties."]
+};
+const svg = (n,c) => '<svg class="'+(c||'ic')+'" aria-hidden="true"><use href="#i-'+n+'"/></svg>';
+
+function toast(msg, err){
+  const d=document.createElement('div');
+  d.className='tst'+(err?' err':''); d.textContent=msg;
+  $('#toast').appendChild(d);
+  setTimeout(()=>{d.style.opacity='0';d.style.transition='opacity .3s';setTimeout(()=>d.remove(),300)},2600);
+}
+
+async function api(path, body){
+  try{
+    const r = await fetch('/api/'+path, {
+      method: body===undefined ? 'GET' : 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: body===undefined ? undefined : JSON.stringify(body)
+    });
+    const j = await r.json();
+    if(!r.ok || j.error){ toast(j.error || ('HTTP '+r.status), true); return null; }
+    return j;
+  }catch(e){ toast('console unreachable: '+e.message, true); return null; }
+}
+
+/* ---------------- info tips ---------------- */
+const tipEl = document.createElement('div');
+tipEl.id = 'tip';
+document.body.appendChild(tipEl);
+
+function tipShow(el){
+  tipEl.innerHTML = el.dataset.t || '';
+  tipEl.classList.add('on');
+  const r = el.getBoundingClientRect(), t = tipEl.getBoundingClientRect();
+  let x = r.left + r.width/2 - t.width/2;
+  x = Math.max(8, Math.min(x, innerWidth - t.width - 8));
+  let y = r.bottom + 8;
+  if(y + t.height > innerHeight - 8) y = Math.max(8, r.top - t.height - 8);
+  tipEl.style.left = x+'px'; tipEl.style.top = y+'px';
+}
+function tipHide(){ tipEl.classList.remove('on'); }
+
+function tipBind(root){
+  (root||document).querySelectorAll('.inf:not([data-b])').forEach(el=>{
+    el.dataset.b = '1';
+    el.textContent = 'i';
+    el.setAttribute('role','note');
+    el.setAttribute('aria-label','explain this');
+    if(!el.closest('button')) el.tabIndex = 0;   // avoid nested focusables
+    el.addEventListener('mouseenter', ()=>tipShow(el));
+    el.addEventListener('mouseleave', tipHide);
+    el.addEventListener('focus', ()=>tipShow(el));
+    el.addEventListener('blur', tipHide);
+    el.addEventListener('click', e=>{ e.preventDefault(); e.stopPropagation(); tipShow(el); });
+  });
+}
+tipBind();
+addEventListener('scroll', tipHide, true);
+addEventListener('resize', tipHide);
+addEventListener('keydown', e=>{ if(e.key==='Escape') tipHide(); });
+
+/* ---------------- controls ---------------- */
+document.querySelectorAll('[data-act]').forEach(b=>b.onclick=async()=>{
+  const a=b.dataset.act; const r=await api(a,{});
+  if(r) toast(a==='reset' ? 'all failures cleared' : 'stream '+a+'ed');
+});
+document.querySelectorAll('[data-profile]').forEach(b=>b.onclick=async()=>{
+  const r=await api('profile',{preset:b.dataset.profile});
+  if(r) toast('profile -> '+b.dataset.profile+'  (seq reset to 1)');
+});
+$('#pcGo').onclick=async()=>{
+  const n=+$('#pc').value;
+  const r=await api('profile',{device_count:n,events_per_sec_per_device:1.0});
+  if(r) toast(n+' devices  (seq reset to 1)');
+};
+document.querySelectorAll('[data-inj]').forEach(b=>b.onclick=async()=>{
+  const s=b.dataset.inj, w=+$('#win').value, c=+$('#cnt').value;
+  let params={};
+  if(s==='dropout') params={window_s:w};
+  else if(s==='corrupt') params={count:c,mode:'mixed'};
+  else if(s==='late') params={count:c,delay_s:5};
+  else if(s==='schema-change') params={window_s:w};
+  const r=await api('inject',{scenario:s,params});
+  if(r) toast('injected '+s+(r.anomaly_id?'  '+r.anomaly_id:''));
+});
+$('#detReset').onclick=async()=>{
+  await api('detector/reset',{});
+  $('#issues').innerHTML='<div class="empty">no issues detected yet</div>';
+  issN=0; $('#issCount').textContent='0';
+  toast('detector counters cleared');
+};
+
+/* ---------------- live feed ---------------- */
+let issN=0;
+function renderStats(d){
+  $('#dot').className = 'dot '+(d.connected?'on':'off');
+  $('#conn').textContent = d.connected ? 'stream connected' : 'stream disconnected';
+  $('#st-rate').textContent = d.rate;
+  $('#window').textContent = d.elapsed+' s observed';
+  $('#t-clean').textContent = d.clean;      $('#t-cleanp').textContent = d.clean_pct+'% of produced';
+  $('#t-lost').textContent  = d.lost;       $('#t-lostp').textContent  = d.loss_pct+'% hard loss';
+  $('#t-un').textContent    = d.unusable;   $('#t-unp').textContent    = d.unusable_pct+'% of delivered';
+  $('#t-exp').textContent   = d.expected;   $('#t-del').textContent    = d.delivered+' received';
+
+  const tb=$('#classes'); tb.innerHTML='';
+  for(const k of Object.keys(CLS)){
+    const [name,desc,sev,icn,long]=CLS[k], n=d.counts[k]||0;
+    const tr=document.createElement('tr');
+    tr.className = n ? 'sev-'+sev : 'z';
+    tr.innerHTML = '<td class="c">'+k+' '+name
+                 + '<span class="inf" data-t="'+(long||desc).replace(/"/g,'&quot;')+'"></span></td>'
+                 + '<td style="color:var(--muted)">'+desc+'</td><td class="n">'+n+'</td>';
+    tb.appendChild(tr);
+  }
+  tipBind(tb);
+
+  const g=$('#devs'); g.innerHTML='';
+  $('#devCount').textContent = d.devices.length+' seen';
+  for(const dv of d.devices){
+    const el=document.createElement('div');
+    el.className='dev '+dv.state+(dv.lost?' lost':'');
+    el.title = dv.id+'\nseq '+dv.seq+'  ·  '+dv.got+' received  ·  '+dv.lost+' lost\nidle '+dv.idle+'s  ·  '+dv.state;
+    g.appendChild(el);
+  }
+}
+
+const REQ=["activity","battery_pct","device_id","heart_rate_bpm","seq","skin_temp_c",
+           "spo2_pct","steps_cumulative","ts"];
+function colorJSON(raw){
+  return esc(raw).replace(/&quot;([a-z0-9_]+)&quot;(\s*:)/gi, (m,k,c)=>{
+    const cls = REQ.includes(k) ? 'k' : 'new';
+    return '<span class="'+cls+'">&quot;'+k+'&quot;</span>'+c;
+  });
+}
+let openSeq=null;
+function renderStream(rows){
+  if(!rows.length) return;
+  const f=$('#stream'); f.innerHTML='';
+  for(const r of rows){
+    const key=(r.dev||'?')+'#'+(r.seq??'-');
+    const wrap=document.createElement('div');
+    wrap.className='evrow'+(openSeq===key?' open':'');
+    const hr = r.hr==null?'--':(+r.hr).toFixed(1);
+    const sp = r.spo2==null?'--':(+r.spo2).toFixed(1);
+    const tp = r.temp==null?'--':(+r.temp).toFixed(1);
+    const bt = r.batt==null?'--':(+r.batt).toFixed(0);
+    const line = r.unparsed
+      ? '<span class="d" style="color:var(--bad)">UNPARSEABLE</span>'
+        +'<span class="q">'+esc((r.raw||'').slice(0,46))+'</span>'
+      : '<span class="t0">'+esc((r.ts||'').slice(11,23))+'</span>'
+        +'<span class="d">'+(r.dev||'?')+'</span>'
+        +'<span class="q">#'+(r.seq??'-')+'</span>'
+        +'<span>hr '+hr+'</span>'
+        +'<span>spo2 '+sp+'</span>'
+        +'<span>'+tp+'&deg;</span>'
+        +'<span class="q">'+bt+'%</span>'
+        +'<span class="q">'+(r.act||'-')+'</span>'
+        +'<span class="q">'+(r.steps??'-')+'st</span>';
+    const missing = r.unparsed ? [] : REQ.filter(k=>!(r.fields||[]).includes(k));
+    const extra   = (r.fields||[]).filter(k=>!REQ.includes(k));
+    let note='';
+    if(missing.length||extra.length){
+      note='<span class="lbl">schema</span><div>'
+        +(missing.length?'<span class="bad">missing: '+missing.join(', ')+'</span>  ':'')
+        +(extra.length?'<span class="new">unknown: '+extra.join(', ')+'</span>':'')
+        +'</div>';
+    }
+    wrap.innerHTML='<div class="ev'+(r.unparsed?' unparsed':(r.ok?'':' dirty'))+'">'+line
+      +'<span class="chev">&#9662;</span></div>'
+      +'<div class="payload">'+note
+      +'<span class="lbl">raw line on the wire</span><div>'+colorJSON(r.raw||'')+'</div></div>';
+    wrap.querySelector('.ev').onclick=()=>{
+      const was=wrap.classList.contains('open');
+      f.querySelectorAll('.evrow.open').forEach(x=>x.classList.remove('open'));
+      if(!was){ wrap.classList.add('open'); openSeq=key; } else { openSeq=null; }
+    };
+    f.appendChild(wrap);
+  }
+}
+
+function pushIssue(i){
+  const f=$('#issues');
+  if(issN===0) f.innerHTML='';
+  const el=document.createElement('div');
+  el.className='iss '+i.sev;
+  const ik=(CLS[i.cls]||[])[3]||'warn';
+  el.innerHTML='<div class="h"><span class="cls">'+svg(ik,'ic sm')+i.cls+' '+i.name+'</span>'
+    +(i.device?'<span class="dv">'+i.device+'</span>':'')
+    +'<span class="tm">'+i.t+'s</span></div>'
+    +'<div class="tx">'+esc(i.text)+'</div>'
+    +(i.detail?'<div class="dt">'+esc(i.detail)+'</div>':'');
+  f.insertBefore(el, f.firstChild);
+  while(f.children.length>220) f.removeChild(f.lastChild);
+  $('#issCount').textContent = ++issN;
+}
+function esc(s){ const d=document.createElement('div'); d.textContent=s==null?'':String(s); return d.innerHTML; }
+
+/* ---------------- SSE ---------------- */
+function connect(){
+  const es=new EventSource('/stream');
+  es.onmessage=e=>{
+    const m=JSON.parse(e.data);
+    if(m.kind==='stats') renderStats(m.data);
+    else if(m.kind==='recent') renderStream(m.data);
+    else if(m.kind==='issue') pushIssue(m.data);
+  };
+  es.onerror=()=>{ $('#dot').className='dot off'; $('#conn').textContent='console disconnected'; };
+}
+connect();
+
+/* ---------------- emulator status + ground truth ---------------- */
+async function poll(){
+  const s=await api('status');
+  if(s){
+    $('#st-profile').textContent = s.profile ?? '-';
+    $('#st-devices').textContent = s.device_count ?? '-';
+    $('#st-emitted').textContent = (s.events_emitted ?? 0).toLocaleString();
+    $('#st-uptime').textContent  = Math.round(s.uptime_s ?? 0)+'s';
+  }
+}
+async function truth(){
+  const r = await fetch('/api/control-record?limit=40').then(x=>x.json()).catch(()=>null);
+  if(!Array.isArray(r) || !r.length) return;
+  const f=$('#truth'); f.innerHTML='';
+  for(const row of r.slice().reverse()){
+    const d=row.details||{};
+    const el=document.createElement('div');
+    el.className='iss '+(row.kind==='anomaly'?'bad':'');
+    el.innerHTML='<div class="h"><span class="cls">'+svg('filecheck','ic sm')+esc(row.scenario||row.kind)+'</span>'
+      +'<span class="dv">'+esc(row.anomaly_id||'')+'</span>'
+      +'<span class="tm">'+esc((row.ts||'').slice(11,19))+'</span></div>'
+      +'<div class="dt">'+esc(JSON.stringify(d))+'</div>';
+    f.appendChild(el);
+  }
+}
+poll(); truth();
+setInterval(poll, 2000);
+setInterval(truth, 4000);
+</script>
+</body>
+</html>
