@@ -31,6 +31,13 @@ base underneath.**
 | [meetings/](meetings/) | What did the partner decide, and when? | Client Liaison |
 | [templates/](templates/) | Meeting minutes, the Thursday status report and the ADR template | — |
 
+## Who owns what
+
+Each doc and folder belongs to a pod (the index above). The people in each pod are
+listed once, in [`docs/plan/tasks.md`](plan/tasks.md). Reviewers are requested
+automatically from [`.github/CODEOWNERS`](../.github/CODEOWNERS), which is the only
+file that maps paths to people. Change both when roles change.
+
 ## Changing a doc
 
 1. **Open a PR.** Docs change like code.

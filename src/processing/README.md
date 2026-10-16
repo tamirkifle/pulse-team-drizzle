@@ -1,6 +1,6 @@
 # Processing
 
-**Owners:** Garima Daryani, Yiting Chen · **Backups:** Tamir Yirga, Richa Sundarbhai Padhariya
+**Pod:** Processing. [docs/plan/tasks.md](../../docs/plan/tasks.md) lists the people, and [`.github/CODEOWNERS`](../../.github/CODEOWNERS) requests their reviews.
 
 Flink job reading `valid-events`: event-time windows, late-event flagging,
 deduplication, and an idempotent upsert into TimescaleDB.

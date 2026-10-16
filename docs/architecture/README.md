@@ -1,7 +1,7 @@
 # Pulse Architecture
 
 How Pulse moves wearable telemetry from the emulator to a live view, and why each part
-is there. Owner: Aryan Singh (Reliability / DevOps).
+is there. Owner: the Reliability/DevOps pod.
 
 ## Pipeline
 

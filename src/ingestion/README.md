@@ -1,6 +1,6 @@
 # Ingestion
 
-**Owners:** Tamir Yirga, Chih-Liang Wang · **Backup:** Yiting Chen
+**Pod:** Ingestion. [docs/plan/tasks.md](../../docs/plan/tasks.md) lists the people, and [`.github/CODEOWNERS`](../../.github/CODEOWNERS) requests their reviews.
 
 `connector.py` is a **placeholder**. It connects, reads lines, and produces them
 to `raw-events` with `device_id` as the key. Replace the marked `TODO` sections.

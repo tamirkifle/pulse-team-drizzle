@@ -1,6 +1,6 @@
 # Storage & Serving
 
-**Owner:** Richa Sundarbhai Padhariya · **Backups:** Garima Daryani, Aryan Singh
+**Pod:** Storage & Serving. [docs/plan/tasks.md](../../docs/plan/tasks.md) lists the people, and [`.github/CODEOWNERS`](../../.github/CODEOWNERS) requests their reviews.
 
 TimescaleDB schema and retention, the latest-state table, the historical query,
 and the Grafana views.

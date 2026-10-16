@@ -1,6 +1,6 @@
 # Runbook
 
-Owner: Aryan Singh (Reliability / DevOps). Three of the four rules below come
+Owner: the Reliability/DevOps pod. Three of the four rules below come
 from behaviour the emulator does **not** document. All were measured.
 
 ## Rules for any measured run

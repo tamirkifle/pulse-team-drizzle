@@ -2,7 +2,7 @@
 """
 Pulse TCP connector - PLACEHOLDER for the Ingestion pod.
 
-Owner: Ingestion (Chih-Liang). This stub exists so the rest of the stack has
+Owner: the Ingestion pod. This stub exists so the rest of the stack has
 something to build against; replace the marked sections.
 
 Design rules it already follows, which should survive any rewrite:
