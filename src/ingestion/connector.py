@@ -22,7 +22,7 @@ import json, os, socket, sys, threading, time, uuid, urllib.request
 EMU_HOST  = os.getenv("EMULATOR_HOST", "localhost")
 DATA_PORT = int(os.getenv("EMULATOR_DATA_PORT", "9000"))
 CTRL_PORT = int(os.getenv("EMULATOR_CONTROL_PORT", "9001"))
-BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP", "localhost:9092")
+BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP", "localhost:29092")
 RAW_TOPIC = os.getenv("RAW_TOPIC", "raw-events")
 LEDGER    = os.getenv("LEDGER_TOPIC", "ingest-ledger")
 

@@ -39,7 +39,7 @@ reset:           ## RULE 1 - clear injected failures before a measured run
 	@curl -s -X POST localhost:$${EMULATOR_CONTROL_PORT:-9001}/reset && echo "  failures cleared"
 
 preflight:       ## RULE 3 - confirm no stale process is holding our ports
-	@for p in 9000 9001 9092 8080; do \
+	@for p in 9000 9001 29092 8080; do \
 	  if lsof -nP -iTCP:$$p -sTCP:LISTEN >/dev/null 2>&1; then \
 	    echo "  port $$p IS IN USE:"; lsof -nP -iTCP:$$p -sTCP:LISTEN | tail -n +2 | sed 's/^/    /'; \
 	  else echo "  port $$p free"; fi; done
@@ -51,7 +51,7 @@ mem:             ## what the stack is actually using
 ports:           ## where everything is
 	@echo "  emulator data     tcp  localhost:$${EMULATOR_DATA_PORT:-9000}   (in-network: emulator:9000)"
 	@echo "  emulator control  http localhost:$${EMULATOR_CONTROL_PORT:-9001} (in-network: emulator:9001)"
-	@echo "  kafka             tcp  localhost:$${KAFKA_PORT:-9092}           (in-network: kafka:9092)"
+	@echo "  kafka             tcp  localhost:$${KAFKA_PORT:-29092}          (in-network: kafka:9092)"
 
 config:          ## validate docker-compose.yml
 	$(COMPOSE) config -q && echo "  docker-compose.yml is valid"
