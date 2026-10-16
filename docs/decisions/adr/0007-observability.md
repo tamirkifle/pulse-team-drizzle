@@ -4,6 +4,10 @@
 
 Accepted · partner 2026-10-15
 
+What the partner approved on Oct 15 is Prometheus, in the deployment view. The rules
+below (every service exposes `/metrics`, no `device_id` label) are team Draft, and they go to the
+architecture review.
+
 Deciders: Aryan Singh, Richa Sundarbhai Padhariya · Date: 2026-10-12
 
 ## Context

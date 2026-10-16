@@ -1,10 +1,10 @@
 # Contract: database
 
 **Version:** v0 · Proposed starting point (2026-10-15)
-**Producers:** Processing (Flink: `telemetry`, `device_state`, `quality_events`; reconciliation job: `reconciliation`), Ingestion (DLQ sink: `dlq_events`) · **Consumers:** Storage & Serving (Grafana), Processing (reconciliation)
+**Producers:** Processing (Flink: `telemetry`, `device_state`, `quality_events`; reconciliation job: `reconciliation`, `control_record`), Ingestion (DLQ sink: `dlq_events`, `ingest_ledger`) · **Consumers:** Storage & Serving (Grafana), Processing (reconciliation)
 **Decided by:** [ADR-0002](../decisions/adr/0002-correctness-model.md), [ADR-0003](../decisions/adr/0003-storage-and-freshness.md), [L-dashboard](../decisions/log.md)
 
-There is one TimescaleDB with six tables. Storage & Serving owns the schema and may
+There is one TimescaleDB with eight tables. Storage & Serving owns the schema and may
 reshape it for a query it needs. Writers and readers build against the shapes in this
 file.
 
@@ -98,7 +98,7 @@ Data-quality observations from Flink.
 Every rejected line, so it can be inspected in SQL.
 
 - **Writer:** the DLQ sink.
-- **Updater:** replay sets `replayed_at` and `replay_count`.
+- **Updater:** replay sets `replayed_at`.
 - **Readers:** the health view, reconciliation and replay.
 - **Primary key:** `dlq_id`.
 - **Retention:** 7 days, matching the topic.
@@ -115,12 +115,16 @@ Every rejected line, so it can be inspected in SQL.
 | `rule` | text | no | |
 | `detail` | jsonb | no | |
 | `raw_line` | text | no | |
+| `raw_line_b64` | text | no | The exact bytes, for replay |
+| `origin` | text | no | |
+| `replay_of` | text | yes | The `dlq_id` of the previous attempt, for a failed replay |
+| `flags` | text | yes | |
+| `contract_version` | text | no | |
 | `connection_id` | text | no | |
 | `line_no` | integer | no | |
 | `ingested_at` | timestamptz | no | |
 | `validated_at` | timestamptz | no | |
 | `dlq_at` | timestamptz | no | Default `clock_timestamp()` |
-| `replay_count` | integer | no | Default 0 |
 | `replayed_at` | timestamptz | yes | |
 
 ## `telemetry_1m`
@@ -160,6 +164,45 @@ One outcome for every expected seq of a run ([ADR-0002](../decisions/adr/0002-co
 | `seq` | integer | no | |
 | `outcome` | text | no | `O1_stored` … `O8_recovered`, `pipeline_loss`, `unexplained` |
 | `evidence` | text | yes | A `dlq_id`, a ledger gap, or a control-record `anomaly_id` |
+
+## `ingest_ledger`
+
+A copy of the `ingest-ledger` topic, kept so the health view and reconciliation can
+query it in SQL.
+
+- **Writer:** the DLQ sink service, which also consumes `ingest-ledger`.
+- **Readers:** the health view and reconciliation.
+- **Key:** `(source_id, logged_at, event)`.
+- **Retention:** 7 days.
+
+| Column | Type | Nullable | Notes |
+|---|---|---|---|
+| `source_id` | text | no | |
+| `run_id` | text | no | |
+| `event` | text | no | |
+| `logged_at` | timestamptz | no | |
+| `connection_id` | text | yes | |
+| `payload` | jsonb | no | The whole ledger event, including the event-specific fields |
+
+## `control_record`
+
+The emulator's ground truth for a run, captured so that reconciliation can join
+against it.
+
+- **Writer:** the reconciliation job. At run end it reads `GET /control-record`.
+- **Readers:** reconciliation and the M1/M2 reports.
+- **Key:** `(source_id, run_id, recorded_at, record_kind)`.
+
+| Column | Type | Nullable | Notes |
+|---|---|---|---|
+| `source_id` | text | no | |
+| `run_id` | text | no | The run whose time span contains the entry |
+| `recorded_at` | timestamptz | no | The entry's own timestamp, set by the emulator |
+| `record_kind` | text | no | `lifecycle`, `control` or `anomaly` |
+| `scenario` | text | yes | For anomalies: `dropout`, `corrupt`, `late`, `schema-change`, `combined` |
+| `anomaly_id` | text | yes | For example `a-0007` |
+| `details` | jsonb | no | Includes `first_missing_seq`, `last_missing_seq`, `seq_replaced` where they apply |
+| `coverage` | text | yes | Set by reconciliation: `seen`, or `not_seen` when the anomaly was injected while we were not connected |
 
 ## Queries
 

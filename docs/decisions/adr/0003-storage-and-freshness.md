@@ -34,7 +34,8 @@ live view ([requirements](../../requirements.md#metrics)). Three facts bear on i
 
 - **One TimescaleDB holds everything:** readings (`telemetry`), the latest state per
   device (`device_state`), quality events, DLQ rows, 1-minute history
-  (`telemetry_1m`) and reconciliation results. The tables are defined in the
+  (`telemetry_1m`), reconciliation results, and copies of the ingest ledger and the
+  control record. The tables are defined in the
   [database contract](../../contracts/database.md).
 - **The live view reads `device_state`.** It never scans `telemetry`.
 - **Grafana refreshes the live view every 1 s.**

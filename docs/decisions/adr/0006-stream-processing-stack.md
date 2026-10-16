@@ -2,7 +2,10 @@
 
 ## Status
 
-Accepted · partner 2026-10-07, 2026-10-15
+Accepted · partner 2026-10-15
+
+What the partner approved on Oct 15 is the engine choice in the deployment view:
+Flink primary, Spark for the comparison only. The Plan B trigger comes from MVP §10.
 
 Deciders: Garima Daryani, Yiting Chen · Date: 2026-10-12
 
@@ -36,7 +39,7 @@ for a narrow comparison of two engines on the same input. The team is new to Fli
 - **Flink (JobManager plus TaskManager)** reads `valid-events`. It:
   - applies the 10 s watermark and sets `is_late`
   - drops duplicates
-  - tracks seq per (source, device)
+  - tracks seq per (source_id, run_id, device_id)
   - upserts into TimescaleDB
 
   It checkpoints, so a killed TaskManager restarts from the last checkpoint (F2).

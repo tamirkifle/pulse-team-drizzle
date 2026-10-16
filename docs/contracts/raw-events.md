@@ -38,7 +38,7 @@ stay in arrival order within a connection. Processing relies on this
 | Header | Type | Unit | Nullable | Notes |
 |---|---|---|---|---|
 | `source_id` | string | — | no | `emu-1` |
-| `run_id` | string | — | no | The run this line belongs to. See [Open questions](#open-questions). |
+| `run_id` | string | — | no | The run this line belongs to. See [Runs](#runs). |
 | `connection_id` | string | — | no | One per TCP connection, for example `c-0007` |
 | `line_no` | integer | — | no | Position of the line in its connection, from 1 |
 | `ingested_at` | string | UTC | no | When the connector framed the complete line |
@@ -84,12 +84,32 @@ value:   {"device_i
 - **A replayed line** has `origin=dlq_replay` and `replay_of` set. It goes through
   the validator again ([ADR-0009](../decisions/adr/0009-dlq-replay-path.md)).
 
+## Runs
+
+v0 rule (Draft). Every `POST /profile` starts a new run, and the run needs its own
+`run_id`, or a new run's seq 1… would collide with the old run's rows.
+
+1. **One command starts a run.** `pulsectl run start --profile soak-200`:
+   - mints `run_id` (`r-YYYYMMDD-HHMMSS`)
+   - announces it to the connector (`POST /run` on the connector's admin API)
+   - calls the emulator's `POST /profile`
+
+   Nobody calls `POST /profile` directly.
+2. **The connector writes `run_started`** to the ingest ledger, with `run_id` and
+   `previous_run_id`.
+3. **Each device switches to the new run on its own seq reset.** After `run_started`,
+   a device's lines keep the previous `run_id` until that device sends a line whose
+   byte-scanned `seq` is lower than its last seen seq *and* ≤ 3. From that line on,
+   the device uses the new `run_id`. So old-run stragglers keep their own run. A late
+   old-run event has a lower seq too, but it is above 3 once the run is under way.
+4. **Lines with no readable device or seq** get the newest `run_id`.
+5. **Before the first `run_started`,** `run_id` is `warmup`. Those events are outcome
+   O6.
+
 ## Open questions
 
-- **Who mints `run_id`?** The v0 proposal: the operator sets it for each measured
-  run (`RUN_ID` in the connector's environment), and the run script calls
-  `POST /profile` once the connector is connected. An alternative: the connector
-  starts a new `run_id` when it sees every device restart at seq 1.
+- **The per-device switch rule** (Chih-Liang Wang to confirm). Is `≤ 3` the right
+  bound? Can the `POST /run` call race the first new-run lines?
 - **The silence threshold** before the connector treats a quiet socket as a
   disconnect: 15 s (boilerplate), 5 s (Gate 1 demo) or 2 s (design notes). It must
   be longer than one pass at `normal-10` and shorter than the eviction time.

@@ -7,7 +7,7 @@
 
 | decision | recorded in |
 |---|---|
-| The draft architecture looks right. Rahul asked us to keep it simple: the plan felt too strict, so don't over-invest. | [architecture](../architecture/README.md) |
+| The draft architecture and its diagram look right. Rahul asked us to keep it simple: the plan felt too strict, so don't over-invest. | [architecture](../architecture/README.md) |
 | Workload baseline: `soak-200` at the measured ≈143 ev/s | [L-rate](../decisions/log.md) |
 | A run starts with `POST /profile`. Events before it are warm-up. | [ADR-0002](../decisions/adr/0002-correctness-model.md) |
 | Renamed fields: DLQ, then update validation, then replay. Keep it simple; no special reprocessing. | [ADR-0009](../decisions/adr/0009-dlq-replay-path.md) |

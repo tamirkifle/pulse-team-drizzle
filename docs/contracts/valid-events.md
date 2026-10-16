@@ -38,18 +38,27 @@ against malformed input.
 | `origin` | string | — | no | Copied from the raw-events header |
 | `replay_of` | string | — | yes | Copied from the raw-events header |
 | `validated_at` | string | UTC | no | When the validator accepted the line |
-| `contract_version` | string | — | no | The first 12 hex characters of the sha256 of the `schema.json` that passed it |
+| `contract_version` | string | — | no | The first 12 hex characters of the sha256 of the `schema.json` that passed it. `+a<n>` is added when alias map version n was applied, for example `4346cc5e5b88+a1`. |
+| `aliases_applied` | array | — | yes | The schema names filled in by the alias map, for example `["heart_rate_bpm", "spo2_pct"]`; null when none |
 
 All ranges come from [`schema.json`](../../emulator/schema.json). If that file
 changes, the ranges change with it, and so does `contract_version`.
 
 ## Rules
 
-- **Validation is exactly `schema.json`.** That means:
+- **Validation is exactly `schema.json`**, applied after the alias step below. That means:
   - all nine required fields are present
   - the types are correct
   - the ranges, the `device_id` pattern (`{3,}`) and the `ts` pattern are met
   - no additional properties are present
+- **Alias step, for replayed lines only.** The validator loads a versioned alias
+  map from `src/ingestion/validator/aliases.json`. That file is team-owned, outside
+  the vendored `emulator/`. For a line with `origin=dlq_replay`, a known renamed
+  field is mapped to its schema name before validation (for example `hr_bpm` to
+  `heart_rate_bpm`, `spo2` to `spo2_pct`), and the mapped names are listed in
+  `aliases_applied`. Live lines are never mapped: mapping them automatically is
+  stretch goal S1. Adding a rename to this file is the "update validation" step of
+  F1 ([ADR-0009](../decisions/adr/0009-dlq-replay-path.md)).
 - **A late event is valid.** Lateness is decided by Processing in event time, not
   here ([ADR-0002](../decisions/adr/0002-correctness-model.md)).
 - **A duplicate is valid.** De-duplication is done by Processing and the database
@@ -66,7 +75,7 @@ changes, the ranges change with it, and so does `contract_version`.
  "battery_pct": 60.3, "activity": "run",
  "source_id": "emu-1", "run_id": "r-20261015-1", "connection_id": "c-0001", "line_no": 5821,
  "ingested_at": "2026-10-15T18:02:11.204Z", "origin": "live", "replay_of": null,
- "validated_at": "2026-10-15T18:02:11.209Z", "contract_version": "4346cc5e5b88"}
+ "validated_at": "2026-10-15T18:02:11.209Z", "contract_version": "4346cc5e5b88", "aliases_applied": null}
 ```
 
 ## Open questions

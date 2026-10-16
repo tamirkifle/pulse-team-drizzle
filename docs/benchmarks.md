@@ -8,7 +8,7 @@ to make design decisions. The official numbers for the success criteria will com
 from one unified bench run on the demo laptop. That is a planned task, and when it
 lands its rows replace these.
 
-The scripts are kept by the Technical Lead. Paths are relative to the old working
+The scripts are kept by the Technical Lead, not committed. This is a temporary exception to the AI-use rule that numbers come only from committed scripts. It ends when the unified bench (task REL-06) commits one script for every row. Paths are relative to the old working
 folders (`pulse-decisions/`, `pulse-project/`). All tests talk only to the emulator's
 documented interface (TCP 9000, HTTP 9001). None reads or imports `emulator.py`.
 

@@ -22,8 +22,9 @@ fix (M2).
 
 | Field | Type | Unit | Nullable | Notes |
 |---|---|---|---|---|
-| `dlq_id` | string | — | no | `<source_id>:<connection_id>:<line_no>`, with `:r<replay_count>` added on a replay |
-| `raw_line` | string | — | no | The line exactly as received |
+| `dlq_id` | string | — | no | `<source_id>:<connection_id>:<line_no>` of the line. A replay is its own producer connection (`connection_id` like `replay-0003`), so every attempt has a new, unique id. |
+| `raw_line` | string | — | no | The line as text, for reading in SQL |
+| `raw_line_b64` | string | — | no | The exact original bytes, base64-encoded. Replay re-publishes these bytes. |
 | `reason_code` | string | — | no | The first failure ([values](data-dictionary.md#values)) |
 | `rule` | string | — | no | A JSON pointer to the failed rule in `schema.json`, or `json` for a parse failure |
 | `detail` | array | — | no | Every failure found: `{"reason_code", "rule", "message"}` |
@@ -52,7 +53,11 @@ fix (M2).
 - **Replay semantics** are in [ADR-0009](../decisions/adr/0009-dlq-replay-path.md):
   - an operator re-publishes `raw_line` to `raw-events` with `origin=dlq_replay` and
     `replay_of=<dlq_id>`
-  - if the line fails again, it returns here with `replay_count` + 1
+  - if the line fails again, it returns here as a new record whose `replay_of`
+    points at the previous attempt. The number of attempts is the length of that
+    chain.
+  - replay sends only rows whose `replayed_at` is empty, and sets it, so running
+    replay twice re-sends nothing
 
 ## Examples
 

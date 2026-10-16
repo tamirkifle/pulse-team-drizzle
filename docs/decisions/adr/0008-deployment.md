@@ -4,6 +4,10 @@
 
 Accepted · partner 2026-10-07, 2026-10-15
 
+On Oct 7 the partner signed off the environment: team laptops with Docker, $0 cloud.
+On Oct 15 he approved the deployment view: one Compose network on one laptop. The
+rules below (profiles, memory limits, fitting the smallest team laptop) are team Draft.
+
 Deciders: Aryan Singh · Date: 2026-10-12
 
 ## Context

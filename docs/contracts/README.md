@@ -68,6 +68,6 @@ Each contract ends with **Open questions**. Settle them in the PR that answers t
 | [ingest-ledger.md](ingest-ledger.md) | Connections, disconnects, evictions, gaps | Ingestion → Processing (reconciliation), health view |
 | [valid-events.md](valid-events.md) | Parsed, validated events | Ingestion (validator) → Processing (Flink, Spark) |
 | [dlq-events.md](dlq-events.md) | Rejected lines with reasons | Ingestion (validator) → Ingestion (DLQ sink, replay) |
-| [database.md](database.md) | The six tables and the view queries | Processing, Ingestion → Storage & Serving |
+| [database.md](database.md) | The eight tables and the view queries | Processing, Ingestion → Storage & Serving |
 | [metrics.md](metrics.md) | Prometheus metric names and labels | All pods → Reliability/DevOps |
 | [dashboards.md](dashboards.md) | The two Grafana views and the history panel | Storage & Serving → users |

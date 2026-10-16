@@ -29,8 +29,9 @@ failure must show here within 2 minutes (M4).
 | Unaccounted | The unaccounted query in [database](database.md#queries), or `pulse_reconciliation_unexplained` | Must be 0 |
 | Ingest rate | `rate(pulse_connector_lines_total[1m])` | Lines per second from the source |
 | Consumer lag | The Kafka exporter (planned) | Lag per consumer group. **F2 turns this red**, together with Freshness. |
-| End-to-end delay | `histogram_quantile(0.95, rate(pulse_stage_delay_seconds_bucket[1m]))` | p95 delay against the 5 s target |
-| Source connection | `pulse_connector_connected`, `pulse_connector_reconnects_total` | Connected, plus disconnects by reason |
+| End-to-end delay | TimescaleDB: `SELECT percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM stored_at - ts)) FROM telemetry WHERE stored_at > now() - interval '1 minute'` | p95 end-to-end delay against the 5 s target (add ≤ 1 s for the refresh) |
+| Delay by stage | Prometheus: `histogram_quantile(0.95, sum by (le, stage) (rate(pulse_stage_delay_seconds_bucket[1m])))` | p95 of the ingest and validate stages |
+| Source connection | `pulse_connector_connected`, `pulse_connector_reconnects_total`, and the `ingest_ledger` table | Connected, disconnects by reason, total down time, `drops_total` |
 
 ## History
 

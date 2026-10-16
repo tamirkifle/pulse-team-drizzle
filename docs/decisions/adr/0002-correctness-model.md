@@ -40,7 +40,10 @@ makes that hard:
 **Identity.** Every event is identified by **`(source_id, run_id, device_id, seq)`**.
 
 **Run.** A run starts at `POST /profile`, which resets every device to seq 1. Events
-before it are warm-up. Never re-profile during a run.
+before it are warm-up. Never re-profile during a run. Every `POST /profile` starts a
+new `run_id`. How the id is minted, and how each device's lines switch to it, is the v0
+rule in the [raw-events contract](../../contracts/raw-events.md#runs) (Draft). Seq
+tracking, gaps and duplicates are all computed per `(source_id, run_id, device_id)`.
 
 **Duplicates.** Delivery is at-least-once. Flink drops duplicates it has already
 seen. The database write is an idempotent upsert on the identity
@@ -50,8 +53,9 @@ seen. The database write is an idempotent upsert on the identity
 max `ts` seen − 10 s. An event with `ts` below the watermark is **stored with
 `is_late` set, never dropped**.
 
-**Ordering.** Per-device order on Kafka is required: Flink's seq tracking assumes
-it. The Kafka key rule provides it ([L-keys](../log.md)).
+**Ordering.** Per-device order on Kafka is required, because Flink's seq tracking
+assumes it. Both candidate keys provide it: the draft diagram's `source_id` key and
+the proposed `device_id` key ([L-keys](../log.md), Draft).
 
 **Outcomes.** Every expected seq of a run gets **exactly one** outcome:
 
@@ -78,12 +82,12 @@ assigns the outcomes after each run.
 
 - **A repeated replay or a restart cannot double-store a row.** Duplicates are
   counted, not stored.
-- **Seq tracking in Flink is per (source, device).** It needs per-device order on
+- **Seq tracking in Flink is per (source_id, run_id, device_id).** It needs per-device order on
   Kafka, so the key rule becomes a contract that Ingestion and Processing share.
 - **The renamed-field case flows naturally:** O3, then a validation fix, then replay,
   then O8 ([ADR-0009](0009-dlq-replay-path.md)).
-- **Open:** how `run_id` is minted and carried. See the
-  [raw-events contract](../../contracts/raw-events.md).
+- **Draft:** the `run_id` rule itself (who mints it, and the per-device switch) is in
+  the [raw-events contract](../../contracts/raw-events.md#runs).
 
 ## Evidence
 

@@ -35,7 +35,8 @@ only adds lineage.
 | `battery_pct` | number | % | no | emulator | TCP line | Range 5–100 |
 | `activity` | string | — | no | emulator | TCP line | `rest`, `walk` or `run` |
 | `source_id` | string | — | no | connector | `raw-events` header | The emulator instance. `emu-1` for our single emulator. |
-| `run_id` | string | — | no | connector | `raw-events` header | Identifies one run, which starts with `POST /profile`. Who mints it is an open question in [raw-events](raw-events.md). |
+| `run_id` | string | — | no | connector | `raw-events` header | Identifies one run, which starts with `POST /profile`. Minted by `pulsectl run start` (`r-YYYYMMDD-HHMMSS`); `warmup` before the first run ([raw-events](raw-events.md#runs)). |
+| `previous_run_id` | string | — | yes | connector | `ingest-ledger` | The run that a `run_started` event ends |
 | `connection_id` | string | — | no | connector | `raw-events` header | One TCP connection to the emulator, for example `c-0007` |
 | `line_no` | integer | — | no | connector | `raw-events` header | Position of the line within its connection, from 1. Gives arrival order. |
 | `ingested_at` | string (ISO-8601) | UTC | no | connector | `raw-events` header | When the connector framed the complete line |
@@ -43,15 +44,16 @@ only adds lineage.
 | `replay_of` | string | — | yes | replay | `raw-events` header | The `dlq_id` being replayed. Set only when `origin` is `dlq_replay`. |
 | `flags` | string (comma-separated) | — | yes | connector | `raw-events` header | Zero or more of `key_fallback`, `oversize`, `cut_at_disconnect` |
 | `validated_at` | string (ISO-8601) | UTC | no | validator | `valid-events`, `dlq-events` | When the validator accepted or rejected the line |
-| `contract_version` | string | — | no | validator | `valid-events`, `dlq-events` | The first 12 hex characters of the sha256 of the `schema.json` used |
-| `dlq_id` | string | — | no | validator | `dlq-events` | A unique id for one rejected line: `<source_id>:<connection_id>:<line_no>`, with `:r<replay_count>` added on a replay |
-| `raw_line` | string | — | no | validator | `dlq-events` | The raw line exactly as received (UTF-8; invalid bytes replaced) |
+| `contract_version` | string | — | no | validator | `valid-events`, `dlq-events` | The first 12 hex characters of the sha256 of the `schema.json` used, plus `+a<n>` when alias map version n was applied |
+| `aliases_applied` | array of strings | — | yes | validator | `valid-events` | Schema field names filled in from the alias map on a replayed line ([valid-events](valid-events.md#rules)) |
+| `dlq_id` | string | — | no | validator | `dlq-events` | A unique id for one rejected line: `<source_id>:<connection_id>:<line_no>`. A replay uses its own `connection_id` (`replay-NNNN`), so every attempt is unique. |
+| `raw_line` | string | — | no | validator | `dlq-events` | The raw line as text (UTF-8; invalid bytes replaced) |
+| `raw_line_b64` | string | — | no | validator | `dlq-events` | The exact original bytes, base64-encoded; replay uses these |
 | `reason_code` | string | — | no | validator | `dlq-events` | The first failure (see [Values](#values)). Also a metric label. |
 | `rule` | string | — | no | validator | `dlq-events` | The schema rule that failed, as a JSON pointer into `schema.json`, for example `/properties/spo2_pct/maximum` |
 | `detail` | array of objects | — | no | validator | `dlq-events` | Every failure found, each with `reason_code`, `rule` and `message` |
 | `dlq_at` | string (timestamp) | UTC | no | database | `dlq_events` table | Insert time of the DLQ row, from `clock_timestamp()` |
-| `replay_count` | integer | — | no | DLQ sink, replay | `dlq_events` table | How many times this row has been replayed. Starts at 0. |
-| `replayed_at` | string (timestamp) | UTC | yes | replay | `dlq_events` table | When this row was last replayed |
+| `replayed_at` | string (timestamp) | UTC | yes | replay | `dlq_events` table | When this row was replayed. Replay only picks rows where it is empty. |
 | `is_late` | boolean | — | no | Flink | `telemetry` table | True when `ts` was below the watermark (max `ts` seen − 10 s) on arrival |
 | `stored_at` | string (timestamp) | UTC | no | database | `telemetry` table | Insert or update time, from `clock_timestamp()` (not `now()`, which is the transaction start) |
 | `last_seen_at` | string (timestamp) | UTC | no | database | `device_state` table | When the latest event for this device was stored. Used for the active/silent status. |
@@ -82,6 +84,13 @@ only adds lineage.
 | `events_emitted` | integer | — | yes | connector | `ingest-ledger` | `/status` `events_emitted` at the moment of the ledger event |
 | `drops_total` | integer | — | yes | connector | `ingest-ledger` | Lines dropped because the producer's local queue was full, since the connector started |
 | `seconds` | number | s | yes | connector | `ingest-ledger` | Length of an injected test stall |
+| `payload` | object | — | no | DLQ sink | `ingest_ledger` table | The whole ledger event as JSON |
+| `recorded_at` | string (timestamp) | UTC | no | emulator | `control_record` table | The control-record entry's own timestamp (the emulator's clock) |
+| `record_kind` | string | — | no | emulator | `control_record` table | `lifecycle`, `control` or `anomaly` |
+| `scenario` | string | — | yes | emulator | `control_record` table | The injected scenario |
+| `anomaly_id` | string | — | yes | emulator | `control_record` table | The id an inject call returns, for example `a-0007` |
+| `details` | object | — | no | emulator | `control_record` table | The entry's details, including `first_missing_seq`, `last_missing_seq` and `seq_replaced` |
+| `coverage` | string | — | yes | reconciliation | `control_record` table | `seen`, or `not_seen` when an anomaly was injected while we were not connected |
 | `result` | string | — | no | validator | metric label | `valid` or `dlq` |
 | `stage` | string | — | no | each service | metric label | `ingest`, `validate`, `process` or `store` |
 
@@ -128,6 +137,6 @@ only adds lineage.
 
 **`event`** (ingest ledger)
 
-`connector_started`, `stream_connected`, `stream_disconnected`, `eviction_detected`,
+`connector_started`, `run_started`, `stream_connected`, `stream_disconnected`, `eviction_detected`,
 `gap`, `source_stopped`, `source_unreachable`, `source_running`, `producer_drops`,
 `stall_started`, `stall_ended`, `connector_stopped`

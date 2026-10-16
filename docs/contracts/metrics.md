@@ -26,7 +26,7 @@ readings and DLQ rows lives in TimescaleDB, not here.
 | `pulse_connector_producer_drops_total` | counter | — | connector | Dropped by us (must stay 0) |
 | `pulse_validator_events_total` | counter | `result` | validator | Valid vs DLQ rate |
 | `pulse_validator_dlq_total` | counter | `reason_code` | validator | DLQ by reason |
-| `pulse_stage_delay_seconds` | histogram | `stage` | connector, validator, Flink sink | End-to-end and per-stage delay |
+| `pulse_stage_delay_seconds` | histogram | `stage` | connector, validator | Per-stage delay before storage |
 | `pulse_reconciliation_unexplained` | gauge | — | reconciliation job | Unaccounted (must be 0) |
 
 **From other sources:**
@@ -43,7 +43,7 @@ readings and DLQ rows lives in TimescaleDB, not here.
 | `reason` | string | — | no | `evicted`, `silent`, `source_closed`, `source_stopped`, `error` |
 | `result` | string | — | no | `valid` or `dlq` |
 | `reason_code` | string | — | no | The validator's reason codes ([values](data-dictionary.md#values)) |
-| `stage` | string | — | no | `ingest`, `validate`, `process` or `store` |
+| `stage` | string | — | no | `ingest` or `validate` |
 
 ## Delay by stage
 
@@ -54,11 +54,12 @@ clock covers them all.
 |---|---|---|
 | `ingest` | `ingested_at − ts` | connector |
 | `validate` | `validated_at − ingested_at` | validator |
-| `store` | `stored_at − validated_at` | Flink sink (from the row it writes) |
-| end to end | `stored_at − ts`, plus the live-view refresh (≤ 1 s) | M3 ([test plan](../test-plan.md#m3-p95-end-to-end-delay--5-s)) |
+| store | `stored_at − validated_at` | SQL over `telemetry` |
+| end to end | `stored_at − ts`, plus the live-view refresh (≤ 1 s) | SQL over `telemetry`; this is M3 ([test plan](../test-plan.md#m3-p95-end-to-end-delay--5-s)) |
 
-The `process` stage label is kept for splitting Flink's own time, if the profiling
-run needs it.
+`stored_at` is set by the database (`clock_timestamp()`), and no service reads it
+back. So the store stage and the end-to-end delay are computed in SQL, not as
+Prometheus metrics. Flink's own time inside the job comes from the Flink reporter.
 
 ## Open questions
 

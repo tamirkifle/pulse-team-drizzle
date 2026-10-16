@@ -4,9 +4,9 @@
 
 Draft
 
-Note: the connector's language (Python) is already in MVP §3, which the partner
-signed off on Oct 7. The open part of this record is the validator, and it goes to
-the architecture review.
+Note: the connector's language (Python) is MVP §3's initial choice, and the partner
+confirmed the stack at Gate 1. The open part of this record is the validator's
+language, and it goes to the architecture review.
 
 Deciders: Tamir Yirga, Chih-Liang Wang · Date: 2026-10-15
 
@@ -51,7 +51,9 @@ Language for the connector: Python (MVP §3). No other option was considered.
 
 - One language and one image for every service in the Ingestion pod and the
   operations tools. Setup (M5) stays simple.
-- If `schema.json` changes, the validator follows it without a code change.
+- If `schema.json` changes, the validator follows it without a code change. The
+  vendored schema is never edited. Renamed fields are recovered on replay through a
+  team-owned alias map ([ADR-0009](0009-dlq-replay-path.md)).
   `contract_version` on every valid event records which schema version passed it
   ([valid-events contract](../../contracts/valid-events.md)).
 - Python's speed is not a concern at this load. If the load grows ×1000, the

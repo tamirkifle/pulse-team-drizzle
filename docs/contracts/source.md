@@ -11,8 +11,8 @@ nothing, [emulator behaviour](../emulator-behaviour.md) records what we observed
 
 ## Data port: TCP 9000
 
-- **Framing.** Newline-delimited JSON (NDJSON), UTF-8, one event per line. Every
-  line ends in `\n`, including corrupt ones.
+- **Framing.** Newline-delimited JSON (NDJSON), UTF-8, one event per line. In every
+  test so far, corrupt lines also arrived as their own newline-terminated lines.
 - **A normal event** has exactly the nine fields in `schema.json`. Additional
   properties are not allowed.
 - **Every client receives the full stream.** The stream cannot be split across
@@ -37,7 +37,7 @@ Example of a normal line:
 | `POST /reset` | Clearing injected failures before a measured run | Run it before every measured run ([runbook](../runbook.md)) |
 | `POST /inject` | Failure scenarios (`dropout`, `corrupt`, `late`, `schema-change`, `combined`) | Only from test scripts. Each call returns an `anomaly_id`. |
 | `GET /control-record?limit=N` | The ground truth for reconciliation | Classify by event content and match by (device, seq). Window times are approximate. |
-| `POST /start`, `POST /stop` | Not used | A fast stop and start may race for the port |
+| `POST /start`, `POST /stop` | Not used | — |
 
 ## Control record
 
@@ -47,8 +47,8 @@ Example of a normal line:
   `last_missing_seq`. These are exact; use them, never window × rate.
 - **Corrupt events.** An entry for a corrupt event carries `seq_replaced`.
 - **Anomalies we never received.** The control record also logs anomalies that were
-  injected while nobody was connected. The reconciliation must account for them as
-  "not seen".
+  injected while nobody was connected. Reconciliation records these as
+  `coverage = not_seen` in the [`control_record` table](database.md#control_record).
 
 ## Open questions
 

@@ -26,16 +26,19 @@ simple, with no special reprocessing machinery
 ## Decision
 
 - **An operator runs `pulsectl dlq replay`.** This tool is planned and does not exist
-  yet. It selects DLQ rows (by run, reason or time) and re-publishes each original raw
-  line to `raw-events`, with the headers `origin=dlq_replay` and
+  yet. It selects DLQ rows whose `replayed_at` is empty (by run, reason or time), sets it,
+  and re-publishes each original line's exact bytes (`raw_line_b64`) to `raw-events`, with the headers `origin=dlq_replay` and
   `replay_of=<dlq_id>`.
 - **The replayed line goes through the validator again**, with the current rules. If
   it passes, it is stored, and its outcome becomes O8 (recovered,
-  [ADR-0002](0002-correctness-model.md)). If it fails, it stays in the DLQ with
-  `replay_count` + 1.
+  [ADR-0002](0002-correctness-model.md)). If it fails, the validator writes a new DLQ record
+  whose `replay_of` points at this one. A second replay re-sends nothing.
 - **The idempotent upsert makes a repeated replay harmless.**
-- **For renamed fields:** the event goes to the DLQ, the validation rule is updated,
-  and the event is replayed. That is the whole recovery.
+- **For renamed fields:** the event goes to the DLQ. "Update validation" means
+  adding the rename to the validator's alias map (`src/ingestion/validator/aliases.json`),
+  never editing the vendored `schema.json`. Then the event is replayed. The alias map
+  applies only to replayed lines; mapping live lines automatically is stretch goal S1
+  ([valid-events](../../contracts/valid-events.md#rules)). That is the whole recovery.
 
 ## Consequences
 

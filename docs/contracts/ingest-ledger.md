@@ -34,6 +34,7 @@ become outcome O5 (connection gap).
 | event | When | Extra fields |
 |---|---|---|
 | `connector_started` | The process starts | — |
+| `run_started` | `pulsectl run start` announced a new run ([raw-events](raw-events.md#runs)) | `previous_run_id` |
 | `stream_connected` | A TCP connection delivers its first line | `down_s` and `reason` (the reason for the previous disconnect), on a reconnect |
 | `stream_disconnected` | The connector closes or loses the connection | `reason`, `disconnected_at`, `evicted_at` (if the watchdog saw an eviction first) |
 | `eviction_detected` | `connected_clients` drops below `clients_when_connected` while we are quiet | `connected_clients`, `clients_when_connected`, `events_emitted` |
@@ -63,7 +64,7 @@ The `missing` map is cut short here. A real event lists every device that has a 
 
 - **Reconciliation:** every seq inside a `gap` record's `missing` ranges becomes
   outcome O5, with the gap as its `evidence`.
-- **Health view:**
+- **Health view**, through the `ingest_ledger` table ([database](database.md#ingest_ledger)):
   - disconnect count
   - total down time
   - time since the last `stream_connected`

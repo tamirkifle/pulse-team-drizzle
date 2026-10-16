@@ -63,9 +63,10 @@ the emulator ([ADR-0006](decisions/adr/0006-stream-processing-stack.md)).
 - `POST /profile` resets every device to `seq` 1, even when the preset does not
   change. That makes it the run boundary, and anything before it is warm-up
   ([ADR-0002](decisions/adr/0002-correctness-model.md)). Never call it during a run.
-- A profile change takes effect only when the current pass over all devices ends.
-  Up to one pass of old-epoch events (old `seq`) can follow the `profile` control
-  entry ([T07](benchmarks.md#tests), [T35](benchmarks.md#tests)).
+- A profile change is not instant. After one, a few old-run events (with old `seq`
+  values) still arrived after the new fleet had started at seq 1. After a rate-0
+  profile, a later profile produced no events for 10 s ([T07](benchmarks.md#tests),
+  [T35](benchmarks.md#tests)).
 - A seeded restart (`--seed`) replays identical values for the same (device, seq).
   So (device, seq) alone is not a unique key across runs; the run must be part of
   the identity ([T07](benchmarks.md#tests)).
@@ -76,7 +77,7 @@ the emulator ([ADR-0006](decisions/adr/0006-stream-processing-stack.md)).
 
 - The control record's window times are approximate. `schema_reverted` is logged
   about one device cycle after the last renamed event ([T13](benchmarks.md#tests),
-  [T38](benchmarks.md#tests)). `dropout_end` lags in the same way.
+  [T38](benchmarks.md#tests)). Treat every window end time as an upper bound.
 - `first_missing_seq` and `last_missing_seq` for a dropout are exact. A dropout's seq
   gap is **not** window × rate, so always use those two fields
   ([T16](benchmarks.md#tests), [T39](benchmarks.md#tests)).

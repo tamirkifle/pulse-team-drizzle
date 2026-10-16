@@ -2,7 +2,11 @@
 
 ## Status
 
-Accepted · partner 2026-10-07, 2026-10-15
+Accepted · partner 2026-10-15
+
+What the partner approved on Oct 15 is the component choice: Kafka, in KRaft mode, in the
+deployment view. The parameters below (partitions, retention, listeners, memory
+limit) are team Draft, and they go to the architecture review with the other Draft items.
 
 Deciders: Tamir Yirga, Aryan Singh · Date: 2026-10-12
 
@@ -20,8 +24,8 @@ meet four more needs:
 ## Options
 
 - **Apache Kafka** in KRaft mode, which needs no ZooKeeper. Chosen (MVP §3).
-- **Redpanda.** Used in an early draft. Rejected: Kafka was the initial choice the
-  partner signed off, and it is what Flink's and Spark's connectors are built and
+- **Redpanda.** Used in an early draft. Rejected: Kafka was the initial choice in MVP §3,
+  confirmed with the deployment view on Oct 15, and it is what Flink's and Spark's connectors are built and
   documented against.
 - **No broker.** Rejected. A restart or a slow reader loses data, and there is
   nothing to replay from.
