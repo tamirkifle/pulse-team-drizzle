@@ -54,7 +54,17 @@ It records four connected decisions:
 
 **Evidence**
 - At soak-200 we measured about 143 events/s [TP §1; EF]. That is a small load for either engine.
-- **Pending:** the T09 Flink spike, a minimal job that reads from Kafka. Its result will be added here before Gate 1 if it's ready.
+- **T09 Flink spike (Oct 15), for risk R1.** Setup: emulator → throwaway forwarder → Kafka → PyFlink 1.20 job, all in Docker.
+  - Workload: emulator `normal-10`, seed 42 (10 devices, 1 Hz each).
+  - Environment: MacBook Pro M1 Pro, Docker Desktop (≈8 GB for Docker).
+  - Duration: about 2 minutes.
+  - Method: read per-device counts in 10 s processing-time windows from the TaskManager log.
+  - Result:
+    - The job ran (`RUNNING`).
+    - All 10 devices appeared, with 9–10 events per device per full window.
+    - We injected 5 malformed lines (`corrupt`, anomaly `a-0003`). They were counted as `_unparsed`, not lost, and the job kept running.
+  - Not tested yet: checkpoints and restart, event time, de-duplication, delay and memory.
+  - Details: [src/processing/spike/README.md](../../src/processing/spike/README.md).
 
 **Revisit trigger**
 - This is R1's own trigger: if by **Fri Oct 23** no event has gone from the emulator through Flink to the live view, switch the core to Spark (Plan B). Flink then stays for the comparison slice only [TP §10]. This is decided at T23.
@@ -85,11 +95,21 @@ It records four connected decisions:
 **Decision (proposed)**
 - Event identity is **`(source, run, device_id, seq)`** [EF; AD].
 - Writes to `telemetry` are an **idempotent upsert** on that key [EF; AD]. A repeated event changes nothing.
+  - Proposed write rule: **"insert, do nothing if the key already exists"**, not "replace". That way a later copy can't overwrite the original row, for example by flipping its `is_late` flag. To agree with Richa (T16/T17); see open question 7.
 - Flink also counts duplicates it sees, so that reconciliation can report them (Metric 1 [TP §9]).
+- **How Flink spots a duplicate:**
+  - Flink remembers the `seq` values it has seen for each `(source, run, device_id)`.
+  - It forgets each one after **N minutes**, using Flink's built-in State TTL (one setting).
+  - N is open (open question 6). It should cover the longest gap between two copies of an event that our own pipeline can create.
+  - The emulator itself has no duplicate scenario [DD README].
+  - Duplicates from a Flink restart are not caught by this memory, because the memory is also rewound to the checkpoint. The database upsert catches them.
 
 **Trade-offs**
 - *Easier:* Flink can run at-least-once with checkpoints plus the upsert. We don't need end-to-end exactly-once transactions into the database.
 - *Easier:* DLQ replay is safe.
+- *Risk (low):* if N is too short, a duplicate that arrives after Flink has forgotten the original is counted as "late" instead of "duplicate".
+  - The stored data stays correct, because the upsert keeps one row. Only the duplicate count is wrong.
+  - Memory cost is small. Rough estimate: soak-200 at ≈143 events/s for 10 minutes ≈ 86,000 seq values. To be measured in T18.
 - *Harder:* `source` and `run` are not emulator fields [DD], so the pipeline has to add them.
   - `source` (`source_id`) is already used as the Kafka key on `raw-events` [AD]. That means Ingestion attaches it before processing.
   - The diagram doesn't say who assigns `run` (see open question 1).
@@ -119,7 +139,9 @@ It records four connected decisions:
 
 **Decision (proposed)**
 - Use **event time** from the `ts` field. Watermarks allow a **10 s lateness bound** [EF].
-- **Every event is written to `telemetry`.** An event that arrives out of order is stored with `is_late = true` [AD shows "is_late flag"]. Nothing is dropped.
+- **Every event is written to `telemetry`.** Nothing is dropped.
+- **The late rule:** Flink keeps the highest `seq` seen per `(source, run, device_id)`. A new event whose `seq` is lower than that highest value, and not a duplicate, is stored with `is_late = true` [AD shows "is_late flag"].
+  - Example: #44 arrives, then #48, then #45. Event #45 is marked late.
 - **The live view does not wait for the bound** [EF]. Current state (`device_state`) updates when an event arrives.
 - The bound matters only for event-time windows, for example the per-minute aggregate `telemetry_1m` (T25, Yiting).
 
@@ -180,6 +202,8 @@ It records four connected decisions:
 3. **Gap ownership (pending):** T24 (Flink gap rules) and T32 (Chih-Liang, source-gap detection from `seq`) overlap. Who labels a gap as a dropout versus connector loss?
 4. **Silent device:** do we need a time-based "device silent" status for the live view (`device_state`)? If yes, what threshold?
 5. **Decision numbers:** the other ADRs use D-numbers (for example D13–D17 in ADR-3). Which D-numbers belong to ADR-2?
+6. **How long Flink remembers seen seqs (N):** this depends on whether the connector can re-send lines after a reconnect, and how far back. Asked Chih-Liang (T15).
+7. **Write rule for `telemetry`:** "insert, do nothing if the key exists" or "replace"? Asked Richa (T16/T17).
 
 Resolved in the draft (Garima, Oct 15), still to be approved at Gate 1:
 - Table name: `quality_events`, as in the architecture diagram. The tracker's T24 still says `quality_flags` and needs updating.
