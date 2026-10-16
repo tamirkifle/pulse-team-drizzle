@@ -67,6 +67,7 @@ for a narrow comparison of two engines on the same input. The team is new to Fli
 - **Every direct reader gets the full stream**, so the stream cannot be shared out
   at the source ([T06](../../benchmarks.md#tests)).
 - **The comparison slice was approved on Oct 15** ([L-comparison](../log.md)).
+- **Spike on the slice, before the pipeline exists** ([T42, T43](../../benchmarks.md#tests); [harness](../../../src/processing/engine-comparison/README.md)). On identical input both engines gave identical per-minute rows. Engine cost above the 10 s bound, p95: Flink 0.55 s, Spark 2.77 s. Throughput 152k vs 84k ev/s. Worker CPU at `soak-200`: 17 % vs 102 % of a core. This supports Flink as primary; PRC-06 repeats it on `valid-events`.
 
 ## Revisit when
 
