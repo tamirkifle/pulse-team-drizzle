@@ -1,14 +1,37 @@
-# OS and editors
+# macOS
 .DS_Store
-.idea/
-.vscode/
+._*
 
 # Python
 __pycache__/
 *.py[cod]
+*.egg-info/
 .venv/
 venv/
-.pytest_cache/
 
-# Local environment overrides
+# Test and type-check caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local config. .env.example is committed; Compose defaults cover every var.
 .env
+.env.*
+!.env.example
+
+# Local run output. Measured results under src/tools/*/results/ are committed.
+*.log
+control-record.jsonl
+
+# Editors and local agent state
+.vscode/
+.idea/
+*.swp
+.claude/settings.local.json
+.specstory/
+.cursorindexingignore
+
+# Local-only Compose overrides. The committed compose file stays the shared one.
+docker-compose.override.yml
