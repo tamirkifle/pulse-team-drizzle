@@ -2,10 +2,12 @@
 
 **Owner:** Chih-Liang Wang · **Backup:** Yiting Chen
 
-`connector.py` is a **placeholder**. It connects, reads lines, and produces them
-to `raw-events` with `device_id` as the key. Replace the marked `TODO` sections.
+`connector.py` reads the emulator's TCP stream and produces every line to
+`raw-events` unmutated, with the headers from `docs/contracts/raw-events.md`, and
+records its own connection life in `ingest-ledger`
+(`docs/contracts/ingest-ledger.md`).
 
-Three rules it already follows that should survive the rewrite:
+Three rules shape every line of it:
 
 1. **No JSON parsing on the socket thread.** The emulator silently evicts a slow
    reader: the socket stays open and data simply stops. A thin reader cannot fall
@@ -15,5 +17,72 @@ Three rules it already follows that should survive the rewrite:
 3. **Raw lines reach `raw-events` unmutated.** A wrong validation rule can then be
    fixed and replayed rather than losing the window.
 
-The connector also treats *no data for 15 s* as a disconnect, because eviction
-does not close the socket.
+## What goes on a message
+
+The value is the raw line, byte for byte, without the trailing `\n`. Nothing is
+added to it: `emulator/schema.json` is `additionalProperties: false`, so a line
+with an envelope wrapped around it is no longer a valid event. All metadata
+travels as Kafka headers.
+
+| Header | Value |
+|---|---|
+| `source_id` | `SOURCE_ID`, default `emu-1` |
+| `run_id` | `RUN_ID`, default `warmup` until ING-09 announces a run |
+| `connection_id` | `c-0001`, incremented per TCP connection |
+| `line_no` | position in its connection, from 1 |
+| `ingested_at` | UTC with milliseconds, set when the line was framed |
+| `origin` | `live` (ING-06's replay producer sets `dlq_replay`) |
+| `flags` | `key_fallback`, `oversize` or `cut_at_disconnect`, comma-separated |
+
+`replay_of` and an empty `flags` are omitted rather than sent empty, so consumers
+test for presence instead of emptiness.
+
+**The key** is the first `pulse-dev-[0-9]{3,}` match in the raw bytes, found by a
+scan rather than a parse, so it also works on truncated JSON and on the
+emulator's garbage line. With no match the key is `unknown` and `flags` carries
+`key_fallback`.
+
+## Policies
+
+| Setting | Value | Why |
+|---|---|---|
+| `SILENCE_TIMEOUT_S` | 15 s | The read loop's backstop for silent eviction. Longer than one pass at `normal-10` (~1 s), shorter than the measured eviction time (84 s). The real detector is ING-03's 1 Hz `/status` watchdog at 2 s. |
+| `MAX_LINE_BYTES` | 64 KB | Bounds memory per connection. An over-long line is emitted truncated with `oversize`, and the rest is discarded up to the next newline. |
+| Local queue full | drop and count | Blocking the reader is what gets us evicted, so a line is dropped rather than stalled - but never silently: `drops_total` goes to `ingest-ledger` as `producer_drops`, rate-limited to one record per 5 s. The health view requires it to stay 0. |
+| Producer | `acks=all`, `enable.idempotence=true`, `linger.ms=5` | `produce()` is asynchronous, so this adds no eviction risk. Idempotence stops a retry from double-writing a raw line, which keeps the count M1 reconciles against honest. |
+
+## Running it
+
+Inside Compose it needs nothing: `make up` builds and starts it. On the host,
+against a Dockerized broker:
+
+```sh
+docker compose up -d --scale connector=0      # one reader only - see below
+EMULATOR_HOST=localhost KAFKA_BOOTSTRAP=localhost:29092 \
+  python -u src/ingestion/connector.py
+```
+
+Only one connector may run at a time. Every TCP client receives the *full*
+stream, so a second reader produces a second copy of every line into
+`raw-events` and lowers the emulator's ceiling.
+
+The host port needs the `EXTERNAL://localhost:29092` listener from REL-01; until
+it lands, a local `docker-compose.override.yml` supplies it.
+
+## Tests
+
+```sh
+pytest tests/unit tests/contract      # no Docker needed
+pytest tests/smoke                    # needs `make up`
+```
+
+`tests/unit/test_connector*.py` execute this module by path at collection time,
+in an environment without `confluent-kafka`. So the `confluent_kafka` import
+stays inside `producer()`, signal handlers are registered inside `main()`, and
+nothing runs at import time.
+
+## Not here yet
+
+`ING-03` the `/status` watchdog, `eviction_detected` and `gap` records ·
+`ING-04` the validator, `valid-events` and `dlq-events` · `ING-06` DLQ replay ·
+`ING-07` `/metrics` · `ING-09` `pulsectl run start` and per-device run switching.
