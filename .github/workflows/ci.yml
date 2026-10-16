@@ -1,0 +1,32 @@
+# Runs on every push and pull request. Branch protection on main requires it to pass.
+# Smoke tests are not run here: they need the full stack (make up).
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      # Same Python as the service images (python:3.12-slim)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install test dependencies
+        run: pip install -r tests/requirements.txt -r src/ingestion/requirements.txt
+
+      - name: Unit and contract tests
+        run: python -m pytest tests/unit tests/contract
+
+      # The emulator is vendored as-is (black-box rule). Any edited byte fails the build.
+      # The manifest paths are relative to emulator/, so it runs from there.
+      - name: Emulator checksums
+        working-directory: emulator
+        run: sha256sum -c CHECKSUMS.sha256
