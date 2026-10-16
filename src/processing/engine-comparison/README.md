@@ -4,8 +4,8 @@
 
 > **Spike, not the final PRC-06 run.** This is a standalone harness with its own Kafka, run before the pipeline exists. It does not read `valid-events` yet. PRC-06 re-runs the same slice on `valid-events` via the `comparison` Compose profile (REL-05).
 
-## 1. Slice: per-minute aggregation for the historical question
-The historical question is *"data quality per device over time"*. For every device and every **1-minute tumbling window** (event time, **10 s lateness bound**), both engines output one row:
+## 1. Slice: per-device 1-minute aggregation
+ADR-0006 names the comparison slice: the **1-minute average heart rate per device**. This spike computes it plus a few more per-minute fields, so the engines do slightly more work. For every device and every **1-minute tumbling window** (event time, **10 s lateness bound**), both engines output one row:
 
 | Field | Definition |
 |---|---|
@@ -16,9 +16,13 @@ The historical question is *"data quality per device over time"*. For every devi
 | `steps` | max − min of `steps_cumulative` (it is cumulative, so it is never summed) |
 
 `rejected` is not part of the slice: rejected events go to the DLQ and never reach `valid-events`.
-Identical logic in both engines: `flink/job.sql.template` (Flink SQL) and `spark/job.py` (PySpark). It includes the 1-minute average heart rate that ADR-0006 names as the comparison slice.
+Identical logic in both engines: `flink/job.sql.template` (Flink SQL) and `spark/job.py` (PySpark).
 
-**Differences from the contracts, to fix when moving to `valid-events`:** the harness sends a numeric `ts_ms` (the contract has `ts` as a string), uses 2 partitions (the contract has 3), and has no `source_id` / `run_id`. `late` here means "reached Kafka > 2 s after event time"; [ADR-0002](../../../docs/decisions/adr/0002-correctness-model.md) defines lateness by seq order. Both engines use the same definition, so the comparison is unaffected.
+**This is a benchmark slice only.** In the pipeline, Flink computes no windows: it stores every event in `telemetry`, and `telemetry_1m` is a TimescaleDB continuous aggregate over `telemetry` ([database contract](../../../docs/contracts/database.md), STO-01).
+
+**Differences from the contracts, to fix when moving to `valid-events`:** the harness sends a numeric `ts_ms` (the contract has `ts` as a string), uses 2 partitions (the contract has 3), and has no `source_id` / `run_id`. `late` here means "reached Kafka > 2 s after event time". It is **not** the pipeline's `is_late`: [ADR-0002](../../../docs/decisions/adr/0002-correctness-model.md) sets `is_late` when `ts` is below the watermark (max `ts` seen − 10 s). Both engines use the same definition here, so the comparison is unaffected.
+
+**Events later than the bound:** inside a window aggregation both engines drop an event whose window has already closed, with no error. None occurred in these runs (all injected late events were ≤ 8 s late, and the `late` totals match the injections), so the comparison is unaffected. The pipeline avoids this by design: ADR-0002 stores late events with `is_late` and never drops them, and the continuous aggregate recomputes changed minutes.
 
 ## 2. Input (identical for both engines)
 | Test | Input | Why |
