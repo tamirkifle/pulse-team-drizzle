@@ -1,0 +1,97 @@
+# T09 Flink spike: emulator -> forwarder -> Kafka -> Flink (PyFlink).
+# Standalone test setup for Processing only. NOT the team stack (that is Aryan's T07).
+# Start:  docker compose up --build
+# Stop:   docker compose down
+
+services:
+  # Partner emulator, built from its own package. Black box: we only use its documented ports.
+  emulator:
+    build: ${EMULATOR_DIR:-../../../../pulse-emulator}
+    command: ["python", "emulator.py", "--profile", "normal-10", "--seed", "42"]
+    ports:
+      - "9000:9000"   # data (TCP)
+      - "9001:9001"   # control API (HTTP)
+
+  # One Kafka broker (KRaft mode, no ZooKeeper).
+  kafka:
+    image: apache/kafka:3.8.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
+  # Creates the topic once, then exits.
+  kafka-init:
+    image: apache/kafka:3.8.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+    command: >
+      /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092
+      --create --if-not-exists --topic spike-events --partitions 3 --replication-factor 1
+
+  # Throwaway: copies emulator lines into Kafka. NOT the real connector (Chih-Liang's T06).
+  forwarder:
+    build: ./forwarder
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      EMULATOR_HOST: emulator
+      EMULATOR_PORT: "9000"
+      KAFKA_BOOTSTRAP: kafka:9092
+      KAFKA_TOPIC: spike-events
+
+  jobmanager:
+    build: ./flink
+    command: jobmanager
+    ports:
+      - "8081:8081"   # Flink web UI
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: jobmanager
+        parallelism.default: 1
+
+  taskmanager:
+    build: ./flink
+    command: taskmanager
+    depends_on:
+      - jobmanager
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: jobmanager
+        taskmanager.numberOfTaskSlots: 2
+
+  # Submits the PyFlink job once the cluster is up, then exits.
+  job-submit:
+    build: ./flink
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      jobmanager:
+        condition: service_started
+      taskmanager:
+        condition: service_started
+    volumes:
+      - ./job:/opt/job:ro
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      KAFKA_TOPIC: spike-events
+    entrypoint: ["bash", "-c"]
+    command:
+      - |
+        until flink list -m jobmanager:8081 >/dev/null 2>&1; do echo "waiting for jobmanager"; sleep 2; done
+        flink run -d -m jobmanager:8081 -py /opt/job/count_per_device.py
