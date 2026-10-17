@@ -60,7 +60,7 @@ Each task is tracked as an issue on the GitHub Project. See the
 
 | id | task | consumes | produces | blocked by | milestone | done when |
 |---|---|---|---|---|---|---|
-| REL-01 | PR #1 must-fixes: Kafka `EXTERNAL://localhost:29092` listener, `.gitignore` (`.DS_Store`, `__pycache__`), a CI workflow (unit and contract tests, emulator checksums), and retarget to `main` | — | Merged boilerplate | — | Oct 19 | Host clients reach Kafka at `localhost:29092`; CI is green on `main` |
+| REL-01 | PR #1 must-fixes: Kafka `EXTERNAL://localhost:29092` listener, `.gitignore` (`.DS_Store`, `__pycache__`), and a CI workflow (unit and contract tests, emulator checksums) | — | Merged boilerplate | — | Oct 19 | Host clients reach Kafka at `localhost:29092`; CI is green on `development` |
 | REL-02 | Compose skeleton for the planned core services (TimescaleDB, Flink JM/TM, Prometheus, Grafana), with pinned multi-arch versions, limits and healthchecks per deployment | [deployment](../architecture/deployment.md) | Services in `docker-compose.yml` | REL-01 | Oct 21 | `make up` brings every core service to healthy on Apple Silicon and on x86 |
 | REL-03 | Prometheus scrape config and the Kafka consumer-lag exporter | [metrics](../contracts/metrics.md) | Prometheus targets | REL-02 | Oct 30 | Every target in the metrics contract is up |
 | REL-04 | Failure scripts for F1 and F2, plus a timing harness (3 runs each) | [test plan](../test-plan.md#failure-scenarios) | `make f1`, `make f2`, timing results | REL-02 | Nov 13 | Detection and recovery times are recorded for 3 runs of each |

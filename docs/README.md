@@ -31,7 +31,7 @@ base underneath.**
 | [plan/github-project.md](plan/github-project.md) | How do I track my task on the GitHub Project board? | Project Manager |
 | [meetings/](meetings/) | What did the partner decide, and when? | Client Liaison |
 | [templates/](templates/) | Meeting minutes, the Thursday status report and the ADR template | — |
-| [../AI_USE.md](../AI_USE.md) | How may we use AI tools, and how do we log it? | Tech Lead |
+| [../AI_USE.md](../AI_USE.md) | How may we use AI tools, and how do we log it? | Storage & Serving |
 
 ## Who owns what
 
