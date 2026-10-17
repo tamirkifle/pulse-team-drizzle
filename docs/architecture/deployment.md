@@ -14,17 +14,17 @@ The Compose project is named `pulse`. All services share one bridge network,
 | service | image | profile | ports (host:container) | depends on | memory limit | healthcheck | status |
 |---|---|---|---|---|---|---|---|
 | `emulator` | `pulse-emulator:v1` (built from the vendored `emulator/`) | default | 9000:9000 (data), 9001:9001 (control) | — | 256 MB | `GET /status` | exists |
-| `kafka` | `apache/kafka:3.9.0` (KRaft) | default | 9092:9092 today; 29092 for host clients (pending) | — | 1 GB (heap 512 MB) | `kafka-broker-api-versions.sh` | exists |
+| `kafka` | `apache/kafka:3.9.0` (KRaft) | default | 29092:29092 (host clients); containers use `kafka:9092` | — | 1 GB (heap 512 MB) | `kafka-broker-api-versions.sh` | exists |
 | `topics` | `apache/kafka:3.9.0` (one-shot) | default | — | kafka healthy | 256 MB | runs once, then exits | exists |
-| `connector` | `pulse-connector:dev` (to become `pulse-py`) | default | — | emulator healthy, topics done | 256 MB, 1 CPU | not yet | exists (placeholder) |
+| `connector` | `pulse-connector:dev` (to become `pulse-py`) | default | — | emulator healthy, topics done | 256 MB, 1 CPU | not yet | exists (ING-02) |
 | `console` | `pulse-console:dev` | `tools` | 8080:8080 | emulator healthy | 256 MB | — | exists |
 | `validator` | `pulse-py` | default | — | kafka healthy, topics done | 256 MB (target) | `/metrics` answers | planned |
 | `dlq-sink` | `pulse-py` | default | — | kafka, timescaledb healthy | 256 MB (target) | `/metrics` answers | planned |
-| `flink-jobmanager` | Flink (version to pin) | default | 8082:8081 (Flink UI, proposed) | kafka healthy | 512 MB (target) | REST `/overview` | planned |
-| `flink-taskmanager` | Flink (same image) | default | — | flink-jobmanager | 1 GB (target) | — | planned |
-| `timescaledb` | `timescale/timescaledb` (version to pin) | default | 5432:5432 | — | 512 MB (target) | `pg_isready` | planned |
-| `prometheus` | `prom/prometheus` (version to pin) | default | 9090:9090 | — | 256 MB (target) | `/-/ready` | planned |
-| `grafana` | `grafana/grafana` (version to pin) | default | 3000:3000 | timescaledb, prometheus | 256 MB (target) | `/api/health` | planned |
+| `flink-jobmanager` | `pulse-flink:1.20.0` (built from `infra/flink/`: `flink:1.20.0-java17` + PyFlink + Kafka connector 3.3.0-1.20) | default | 8082:8081 (Flink UI) | kafka healthy | 512 MB | REST `/overview` | exists (REL-02) |
+| `flink-taskmanager` | `pulse-flink:1.20.0` (same image), 2 slots | default | — | flink-jobmanager healthy | 1 GB | registered with the JobManager | exists (REL-02) |
+| `timescaledb` | `timescale/timescaledb:2.17.2-pg16`, database and user `pulse` | default | 5432:5432 | — | 512 MB | `pg_isready` | exists (REL-02) |
+| `prometheus` | `prom/prometheus:v3.5.0`, 2-day retention | default | 9090:9090 | — | 256 MB | `/-/ready` | exists (REL-02) |
+| `grafana` | `grafana/grafana-oss:11.6.0`, 1 s minimum refresh | default | 3000:3000 | timescaledb, prometheus healthy | 256 MB | `/api/health` | exists (REL-02) |
 | `spark` | Spark (version to pin) | `comparison` | 4040:4040 (UI) | kafka healthy | 2 GB (target) | — | planned |
 | `pulsectl` | `pulse-py` (one-shot CLI) | `tools` | — | kafka, timescaledb | 128 MB (target) | — | planned |
 
@@ -44,9 +44,8 @@ Draft).
 ## Kafka listeners
 
 - **Inside the network:** `kafka:9092`. All services use this.
-- **From the host:** `localhost:29092`. This needs an `EXTERNAL` listener, which is
-  pending on the boilerplate PR. Until it lands, host clients cannot reach Kafka,
-  and anything that talks to Kafka must run in a container.
+- **From the host:** `localhost:29092`, through the `EXTERNAL` listener. A client on
+  the host can produce and consume without rebuilding a container.
 - Topics and their settings are in [ADR-0005](../decisions/adr/0005-event-log.md)
   and `infra/kafka/create-topics.sh`.
 
@@ -58,14 +57,34 @@ All Python services (connector, validator, DLQ sink, replay, reconciliation,
 different command in that image. Today the connector still builds its own
 placeholder image.
 
+## Where each pod's files go
+
+The services above are the skeleton (REL-02). Each pod fills its own in from its folder,
+with no change to `docker-compose.yml`:
+
+| what | put it in | mounted at | picked up |
+|---|---|---|---|
+| Flink jobs (Processing) | `src/processing/` | `/opt/pulse/processing` on `flink-jobmanager` | `docker compose exec flink-jobmanager flink run -d -py /opt/pulse/processing/<job>.py` |
+| Database schema (STO-01) | `src/storage-serving/timescaledb/init/*.sql` | `/pulse-init` on `timescaledb` | Once, in file-name order, on the first start with an empty volume. After a change: `make clean && make up`. |
+| Grafana data sources and dashboards (STO-02) | `src/storage-serving/grafana/provisioning/` (`datasources/`, `dashboards/`) | `/etc/grafana/provisioning` | On every Grafana start |
+| Prometheus scrape targets (REL-03) | `infra/prometheus/prometheus.yml` | `/etc/prometheus/prometheus.yml` | On restart, or `curl -X POST localhost:9090/-/reload` |
+
+The schema runs through `infra/timescaledb/010_pulse_schema.sh`, not by mounting the
+folder over `/docker-entrypoint-initdb.d`. That directory holds the image's own scripts
+that create the `timescaledb` extension and tune memory, and a folder mount would hide
+them.
+
+Flink keeps checkpoints in the `flink-checkpoints` volume (`/opt/flink/checkpoints`),
+shared by the JobManager and the TaskManager, so a killed TaskManager (F2) can restore.
+
 ## Resources
 
-- **Measured:** the core stack that exists today (Kafka, emulator, connector) idles
-  at 461 MB ([T41](../benchmarks.md#tests)). Docker Desktop on an 8 GB laptop gets
+- **Measured:** with Flink, TimescaleDB, Prometheus and Grafana added, the stack idles
+  at about 1.3 GB ([T42](../benchmarks.md#tests)). Docker Desktop on an 8 GB laptop gets
   3.83 GB ([T40](../benchmarks.md#tests)).
 - **Limits are ceilings, not usage.** The default profile's ceilings add up to
-  about 4.5 GB: 1.5 GB for the services that exist (emulator, Kafka, connector), plus
-  3.0 GB of targets for the planned ones.
+  about 4.3 GB for the services that exist, plus 0.5 GB of targets for the validator
+  and the DLQ sink.
 - **Target:** actual usage, measured with `make mem`, stays under **3.5 GB**, so the
   stack fits the smallest team laptop. This is the trigger in ADR-0008. Measure it
   each time a planned service lands, and lower its ceiling if needed.
@@ -74,11 +93,8 @@ placeholder image.
 
 ## Open questions
 
-- **The Flink UI port.** Flink's default port 8081 is also the port the Gate 1
-  ingestion demo used for the connector's admin API. The proposal is to publish the
-  Flink UI on host port 8082 and keep 8081 free.
-- **Image versions** for Flink, TimescaleDB, Prometheus, Grafana and Spark need to be
-  pinned, and each must be multi-arch, because the team has both Apple Silicon and
-  x86 laptops.
+- **Image versions** for Spark (REL-05) and the Kafka consumer-lag exporter (REL-03)
+  need to be pinned, and each must be multi-arch, because the team has both Apple
+  Silicon and x86 laptops. Flink, TimescaleDB, Prometheus and Grafana are pinned above.
 - **Connector healthcheck.** Does the connector expose `/metrics` (and a health
   endpoint), and on which port?

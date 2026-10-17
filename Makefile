@@ -5,7 +5,7 @@ COMPOSE := docker compose
 help:            ## show this help
 	@grep -hE '^[a-z-]+:.*?##' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n",$$1,$$2}'
 
-up:              ## start the core stack (emulator + kafka + topics + connector)
+up:              ## start the core stack (emulator, kafka, connector, flink, timescaledb, prometheus, grafana)
 	$(COMPOSE) up -d --build
 	@$(MAKE) --no-print-directory ports
 
@@ -39,7 +39,7 @@ reset:           ## RULE 1 - clear injected failures before a measured run
 	@curl -s -X POST localhost:$${EMULATOR_CONTROL_PORT:-9001}/reset && echo "  failures cleared"
 
 preflight:       ## RULE 3 - confirm no stale process is holding our ports
-	@for p in 9000 9001 29092 8080; do \
+	@for p in 9000 9001 29092 8080 8082 5432 9090 3000; do \
 	  if lsof -nP -iTCP:$$p -sTCP:LISTEN >/dev/null 2>&1; then \
 	    echo "  port $$p IS IN USE:"; lsof -nP -iTCP:$$p -sTCP:LISTEN | tail -n +2 | sed 's/^/    /'; \
 	  else echo "  port $$p free"; fi; done
@@ -52,8 +52,15 @@ ports:           ## where everything is
 	@echo "  emulator data     tcp  localhost:$${EMULATOR_DATA_PORT:-9000}   (in-network: emulator:9000)"
 	@echo "  emulator control  http localhost:$${EMULATOR_CONTROL_PORT:-9001} (in-network: emulator:9001)"
 	@echo "  kafka             tcp  localhost:$${KAFKA_PORT:-29092}          (in-network: kafka:9092)"
+	@echo "  flink ui          http://localhost:$${FLINK_UI_PORT:-8082}      (in-network: flink-jobmanager:8081)"
+	@echo "  timescaledb       tcp  localhost:$${TIMESCALEDB_PORT:-5432}           (in-network: timescaledb:5432, db/user pulse)"
+	@echo "  prometheus        http://localhost:$${PROMETHEUS_PORT:-9090}      (in-network: prometheus:9090)"
+	@echo "  grafana           http://localhost:$${GRAFANA_PORT:-3000}      (in-network: grafana:3000, admin/admin)"
+
+psql:            ## open a psql shell on TimescaleDB
+	$(COMPOSE) exec timescaledb psql -U pulse -d pulse
 
 config:          ## validate docker-compose.yml
 	$(COMPOSE) config -q && echo "  docker-compose.yml is valid"
 
-.PHONY: help up tools down clean logs topics tail-raw counts reset preflight mem ports config
+.PHONY: help up tools down clean logs topics tail-raw counts reset preflight mem ports psql config

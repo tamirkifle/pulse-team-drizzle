@@ -1,12 +1,15 @@
 # Pulse - Team Drizzle
 #
-#   docker compose up -d                      core: emulator + kafka + topics
+#   docker compose up -d                      core: emulator, kafka, topics, connector,
+#                                             flink, timescaledb, prometheus, grafana
 #   docker compose --profile tools up -d      core + the operator console
 #   docker compose down -v                    stop and remove volumes
 #
 # Memory ceilings are deliberate. Docker Desktop allocates its own limit,
 # separate from host RAM (check: docker info --format '{{.MemTotal}}').
 # Measured 2026-10-09 on an 8 GB laptop: Docker had only 3.83 GB to give.
+# The default profile's ceilings add up to about 4.3 GB; actual use must stay
+# under 3.5 GB (ADR-0008). Check with `make mem`.
 
 name: pulse
 
@@ -17,6 +20,10 @@ networks:
 volumes:
   kafka-data:
   control-record:
+  flink-checkpoints:
+  timescaledb-data:
+  prometheus-data:
+  grafana-data:
 
 services:
 
@@ -124,6 +131,166 @@ services:
     mem_limit: 256m
     cpus: 1.0
     restart: unless-stopped
+
+  # ------------------------------------------------------------ processing
+  # Flink session cluster. The Processing pod submits its PyFlink job to it:
+  #   docker compose exec flink-jobmanager flink run -d -py /opt/pulse/processing/<job>.py
+  # Memory sizes are the container ceilings (deployment.md). Metaspace and JVM
+  # overhead are lowered from Flink's defaults so the heap still fits inside them.
+  flink-jobmanager:
+    build:
+      context: ./infra/flink
+      dockerfile: Dockerfile
+    image: pulse-flink:1.20.0
+    container_name: pulse-flink-jobmanager
+    command: jobmanager
+    depends_on:
+      kafka: { condition: service_healthy }
+    ports:
+      # Flink's 8081 stays free on the host for the connector's admin API.
+      - "${FLINK_UI_PORT:-8082}:8081"
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        parallelism.default: 1
+        jobmanager.memory.process.size: 512m
+        jobmanager.memory.jvm-metaspace.size: 128m
+        jobmanager.memory.jvm-overhead.min: 64m
+        state.checkpoints.dir: file:///opt/flink/checkpoints
+    volumes:
+      - flink-checkpoints:/opt/flink/checkpoints
+      - ./src/processing:/opt/pulse/processing:ro
+    networks: [pulse]
+    mem_limit: 512m
+    cpus: 1.0
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8081/overview >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  flink-taskmanager:
+    build:
+      context: ./infra/flink
+      dockerfile: Dockerfile
+    image: pulse-flink:1.20.0
+    container_name: pulse-flink-taskmanager
+    command: taskmanager
+    depends_on:
+      flink-jobmanager: { condition: service_healthy }
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.numberOfTaskSlots: 2
+        taskmanager.memory.process.size: 1024m
+        taskmanager.memory.jvm-metaspace.size: 192m
+        taskmanager.memory.jvm-overhead.min: 128m
+        taskmanager.memory.managed.fraction: 0.25
+        state.checkpoints.dir: file:///opt/flink/checkpoints
+    volumes:
+      - flink-checkpoints:/opt/flink/checkpoints
+    networks: [pulse]
+    mem_limit: 1g
+    cpus: 2.0
+    restart: unless-stopped
+    healthcheck:
+      # Healthy once it has registered with the JobManager.
+      test: ["CMD-SHELL", "curl -fsS http://flink-jobmanager:8081/taskmanagers | grep -q '\"id\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  # --------------------------------------------------------------- storage
+  # The Storage & Serving pod's schema goes in src/storage-serving/timescaledb/init/
+  # as *.sql files. They run once, on the first start with an empty volume:
+  # after a schema change, `make clean && make up`.
+  timescaledb:
+    image: timescale/timescaledb:2.17.2-pg16    # multi-arch
+    container_name: pulse-timescaledb
+    ports:
+      - "${TIMESCALEDB_PORT:-5432}:5432"
+    environment:
+      POSTGRES_DB: pulse
+      POSTGRES_USER: pulse
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pulse}
+      # Tune to the container ceiling, not to the host's RAM.
+      TS_TUNE_MEMORY: 512MB
+      TS_TUNE_NUM_CPUS: "1"
+    volumes:
+      - timescaledb-data:/var/lib/postgresql/data
+      - ./infra/timescaledb/010_pulse_schema.sh:/docker-entrypoint-initdb.d/010_pulse_schema.sh:ro
+      - ./src/storage-serving/timescaledb/init:/pulse-init:ro
+    networks: [pulse]
+    mem_limit: 512m
+    cpus: 1.0
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pulse -d pulse"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  # --------------------------------------------- serving and observability
+  # Pipeline health only, kept apart from the business data (ADR-0007).
+  # Scrape targets are in infra/prometheus/prometheus.yml (REL-03 adds them).
+  prometheus:
+    image: prom/prometheus:v3.5.0                # multi-arch
+    container_name: pulse-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=2d
+      - --web.enable-lifecycle
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    networks: [pulse]
+    mem_limit: 256m
+    cpus: 0.5
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9090/-/ready >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  # Data sources and dashboards go in src/storage-serving/grafana/provisioning/
+  # (STO-02), so a fresh `make up` shows them with no manual step.
+  grafana:
+    image: grafana/grafana-oss:11.6.0            # multi-arch
+    container_name: pulse-grafana
+    depends_on:
+      timescaledb: { condition: service_healthy }
+      prometheus:  { condition: service_healthy }
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      # The live view refreshes every 1 s (ADR-0003). Grafana's default floor is 5 s.
+      GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 1s
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./src/storage-serving/grafana/provisioning:/etc/grafana/provisioning:ro
+    networks: [pulse]
+    mem_limit: 256m
+    cpus: 0.5
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/api/health >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
 
   # ------------------------------------------------------------------ tools
   # Operator harness, NOT part of the delivered pipeline. It is a second

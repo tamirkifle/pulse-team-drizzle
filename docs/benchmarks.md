@@ -23,6 +23,7 @@ same kind of machine. Otherwise it stays `historical`.
 | M2 | Apple M1 Pro (same laptop as M1) | 16 GB host; Docker VM 8 CPU, 12.6 GB | macOS + Docker Desktop (linuxkit 6.12.76) | Docker Desktop | not recorded | not recorded | The VM kernel has no high-resolution timers ([T25](#tests)) |
 | M3 | Intel Xeon Platinum 8276 @ 2.20 GHz, 4 cores allocated | 8 GB | RHEL 9, kernel 5.14 | native (Slurm job on Explorer node d0010) | 3.13.5 | `7be22976…22cc` | Optional measurement resource |
 | M4 | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | Runbook and baseline-probe measurements; the machine was not written down |
+| M5 | Apple M4, 10-core | 16 GB host; Docker VM 10 CPU, 7.75 GB | macOS 26.5.2 + Docker Desktop (engine 29.8.2, linuxkit 7.0.14) | Docker Desktop | not recorded | `7be22976…22cc` | Aryan's laptop |
 
 ## Tests
 
@@ -69,6 +70,7 @@ same kind of machine. Otherwise it stays `historical`.
 | T39 | 100 corrupt + 100 late + a 30 s dropout at once, `normal-10` | M1 | 2026-10-12 | 1 | Spread over ≈56 s and ≈41 s; no event both late and corrupt; 104 missing = 53 dropout + 51 malformed, 0 unexplained; a 30.5 s dropout took 53 seqs (not window × rate) | historical | ADR-0002 | `scale-explorer/bench/overload_injects.py` |
 | T40 | Emulator footprint and rate in Docker | M4 | 2026-10-09 | 1 | `soak-200` 144 ev/s in Docker, 159 native; 2,000 devices → 1,408 ev/s at 8.5 % CPU; emulator 17 MB RAM, 2.6 % CPU at 200 devices; image 153 MB; Docker Desktop allocation 3.83 GB on an 8 GB laptop | historical | ADR-0008 | not located (from the runbook's measured facts) |
 | T41 | Core stack memory at idle, `normal-10` | M4 | 2026-10-14 | 1 | Kafka 431 MB, emulator 16 MB, connector 14 MB; total 461 MB | historical | ADR-0005, ADR-0008 | `make mem` (in the repo) |
+| T42 | Full core stack memory (REL-02 skeleton), `normal-10` | M5 | 2026-10-16 | 1 | Idle: Kafka 466 MB, Flink JobManager 327 MB, TaskManager 291 MB, Grafana 91 MB, TimescaleDB 89 MB, emulator 25 MB, Prometheus 23 MB, connector 22 MB; total ≈1.3 GB. With the T09 PyFlink spike job running on `raw-events`: TaskManager 593 MB, JobManager 305 MB. Under the 3.5 GB trigger. | historical | ADR-0008 | `make mem` (in the repo) |
 
 ## Planned re-measurements
 
