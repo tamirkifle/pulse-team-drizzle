@@ -15,6 +15,9 @@ done.
 **Owners** are per pod (MVP §8). The pod's owners split each task between them at
 sprint planning.
 
+Each task is tracked as an issue on the GitHub Project. See the
+[GitHub Project guide](github-project.md).
+
 ## Ingestion: Tamir Yirga, Chih-Liang Wang (backup Yiting Chen)
 
 | id | task | consumes | produces | blocked by | milestone | done when |

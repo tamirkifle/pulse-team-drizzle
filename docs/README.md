@@ -28,6 +28,7 @@ base underneath.**
 | [risk-register.md](risk-register.md) | What could stop us, what is Plan B, and what triggers it? | Project Manager |
 | [stretch-goals.md](stretch-goals.md) | What could we add after the core checks pass, and under which rules? | Project Manager |
 | [plan/](plan/tasks.md) | Who builds what, against which seam, by which milestone? | Project Manager |
+| [plan/github-project.md](plan/github-project.md) | How do I track my task on the GitHub Project board? | Project Manager |
 | [meetings/](meetings/) | What did the partner decide, and when? | Client Liaison |
 | [templates/](templates/) | Meeting minutes, the Thursday status report and the ADR template | — |
 
