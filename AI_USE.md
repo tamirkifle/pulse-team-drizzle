@@ -18,6 +18,7 @@ Every use of an AI tool on this project is recorded here.
 
 Write one row per session or per PR.
 
+- **Write the row once,** after the human checks are done. Don't add "pending" rows or update a row later.
 - **Human verification** says who checked what, and how.
 - **Outcome** is one of: accepted, modified, rejected.
 
