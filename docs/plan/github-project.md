@@ -43,13 +43,19 @@ Status says what people are doing. Whether a task can start comes from its
 |---|---|
 | Status | Todo, In Progress or Done |
 | Pod | Ingestion, Processing, Storage & Serving, Reliability/DevOps or Cross-pod |
-| Due | The task's due date, from [tasks](tasks.md) |
+| Due | The task's due date, from [milestones](milestones.md) |
 | Milestone | The build milestone, from [milestones](milestones.md) |
 
 ## Find your work
 
-- Filter the board with `assignee:@me`.
-- Ready to start: `-is:blocked status:Todo`. Waiting on something: `is:blocked`.
+| view | shows |
+|---|---|
+| [My Work](https://github.com/users/tamirkifle/projects/1/views/6) | Your open tasks, by status. A Blocked icon means a blocker is still open. |
+| [Ready](https://github.com/users/tamirkifle/projects/1/views/3) | Tasks nobody has started and no open task blocks, by pod |
+| [Blocked](https://github.com/users/tamirkifle/projects/1/views/4) | Tasks that wait on an open task |
+| [Next 7 days](https://github.com/users/tamirkifle/projects/1/views/7) | Open tasks due in the next week or overdue, by milestone |
+| [Board](https://github.com/users/tamirkifle/projects/1/views/2), [All Tasks](https://github.com/users/tamirkifle/projects/1/views/1) | Everything, by status or as a table |
+
 - Other filters: `pod:Processing`, `milestone:"Thin slice (Oct 23)"`.
 - Both owners of a pod are assigned to each of its tasks. Split the work at sprint
   planning, and unassign yourself from a task that is not yours.
