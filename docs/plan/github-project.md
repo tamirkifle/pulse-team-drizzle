@@ -4,11 +4,10 @@ How the team tracks the build on the GitHub Project
 [**Pulse build**](https://github.com/users/tamirkifle/projects/1/views/2). It is also
 on the repo's **Projects** tab.
 
-Every task in [tasks](tasks.md) is one issue on the board, titled with its task ID,
-for example `ING-04: Validator service`. Each issue repeats the task's row: what it
-consumes and produces, what blocks it, when it is due, and its done-when check.
-[tasks](tasks.md) stays the plan. The board tracks who is doing what, and how far
-along it is.
+Every task is one issue on the board, titled with its task ID, for example
+`ING-04: Validator service`. The issue holds the whole task: what it consumes and
+produces, what blocks it, when it is due, and its done-when check. [Tasks](tasks.md)
+holds the rules for cutting and blocking tasks, and who owns each pod.
 
 ## Rules
 
@@ -77,7 +76,4 @@ Status says what people are doing. Whether a task can start comes from its
 
 - **A review follow-up:** open an issue titled `<task-id> follow-up: <what>`, and add
   it to the board from the issue's sidebar (**Projects** → Pulse build).
-- **A new task:** ask the Tech Lead first. A new task gets the next ID in its pod and
-  a row in [tasks](tasks.md).
-- **A change to a task's scope:** comment on the issue, and tell the Tech Lead so
-  [tasks](tasks.md) changes too.
+- **A new task or a scope change:** follow [Change a task](tasks.md#change-a-task).
