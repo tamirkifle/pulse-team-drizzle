@@ -14,42 +14,43 @@ along it is.
 
 1. **One task is one issue.** Use the task ID (`ING-`, `PRC-`, `STO-`, `REL-`,
    `X-`) everywhere: in the branch, the PR title and the team chat.
-2. **Keep your status current.** Move your card when you start, get stuck or finish.
+2. **Keep your status current.** Move your card when you start or finish.
 3. **Every PR links its issue.** Write `Closes #<issue>` in the PR description.
-4. **Say when you are blocked, on the card.** Set the status to **Blocked** and fill
-   in **Blocked by**.
+4. **Link what blocks a task.** In the issue sidebar, under **Relationships**, use
+   **Mark as blocked by**. The card then shows a Blocked icon until every blocker
+   is closed. If you can start against a contract's examples, it is not a block:
+   write it in the issue text instead.
 5. **Done means the issue's done-when check passed**, not only that the code merged.
 
 ## Status
 
 ```
 Todo ──► In Progress ──► Done
-             │   ▲
-             ▼   │
-           Blocked
 ```
 
 | status | use it when |
 |---|---|
 | Todo | Nobody has started |
 | In Progress | Someone is working on it, or its PR is open |
-| Blocked | It waits on another task or a decision. **Blocked by** says which. |
 | Done | The done-when check in the issue passed |
+
+Status says what people are doing. Whether a task can start comes from its
+**blocked by** links (rule 4), not from its status.
 
 ## Fields
 
 | field | holds |
 |---|---|
-| Status | Todo, In Progress, Blocked or Done |
+| Status | Todo, In Progress or Done |
 | Pod | Ingestion, Processing, Storage & Serving, Reliability/DevOps or Cross-pod |
 | Due | The task's due date, from [tasks](tasks.md) |
-| Blocked by | The tasks or decisions it waits on |
 | Milestone | The build milestone, from [milestones](milestones.md) |
 
 ## Find your work
 
 - Filter the board with `assignee:@me`.
-- Other filters: `pod:Processing`, `status:Blocked`, `milestone:"Thin slice (Oct 23)"`.
+- Ready to start: `-is:blocked status:Todo`. Waiting on something: `is:blocked`.
+- Other filters: `pod:Processing`, `milestone:"Thin slice (Oct 23)"`.
 - Both owners of a pod are assigned to each of its tasks. Split the work at sprint
   planning, and unassign yourself from a task that is not yours.
 
