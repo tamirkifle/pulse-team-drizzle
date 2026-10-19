@@ -11,15 +11,12 @@ holds the rules for cutting and blocking tasks, and who owns each pod.
 
 ## Rules
 
-1. **One task is one issue.** Use the task ID (`ING-`, `PRC-`, `STO-`, `REL-`,
-   `X-`) everywhere: in the branch, the PR title and the team chat.
-2. **Keep your status current.** Move your card when you start or finish.
-3. **Every PR links its issue.** Write `Closes #<issue>` in the PR description.
-4. **Link what blocks a task.** In the issue sidebar, under **Relationships**, use
-   **Mark as blocked by**. The card then shows a Blocked icon until every blocker
-   is closed. If you can start against a contract's examples, it is not a block:
-   write it in the issue text instead.
-5. **Done means the issue's done-when check passed**, not only that the code merged.
+1. **Move your card** when you start and when you finish.
+2. **Every PR links its issue.** Write `Closes #<issue>` in the PR description.
+3. **Done means the issue's done-when check passed**, not only that the code merged.
+
+Everything else is up to you. The issue says what is required; how you get there is
+yours ([Tasks](tasks.md#what-is-yours)).
 
 ## Status
 
@@ -34,7 +31,8 @@ Todo ──► In Progress ──► Done
 | Done | The done-when check in the issue passed |
 
 Status says what people are doing. Whether a task can start comes from its
-**blocked by** links (rule 4), not from its status.
+**blocked by** links ([what blocks a task](tasks.md#what-blocks-a-task)), not from
+its status. A card with a Blocked icon waits on an open task.
 
 ## Fields
 
@@ -56,16 +54,16 @@ Status says what people are doing. Whether a task can start comes from its
 | [Board](https://github.com/users/tamirkifle/projects/1/views/2), [All Tasks](https://github.com/users/tamirkifle/projects/1/views/1) | Everything, by status or as a table |
 
 - Other filters: `pod:Processing`, `milestone:"Thin slice (Oct 23)"`.
-- Both owners of a pod are assigned to each of its tasks. Split the work at sprint
-  planning, and unassign yourself from a task that is not yours.
+- Both owners of a pod are assigned to each of its tasks. Agree between you who does
+  which part. You do not need to open more issues for it.
 
 ## Work on a task
 
 1. **Start.** Move the card to **In Progress**.
-2. **Branch** from `development`: `feature/<task-id>-<short-name>`, for example
-   `feature/ing-04-validator`.
+2. **Branch** from `development`. A name like `feature/ing-04-validator` helps, but
+   any clear name works.
 3. **Open a PR** into `development`:
-   - The title starts with the task ID, for example `ING-04: validator service`.
+   - Start the title with the task ID if you can, for example `ING-04: validator service`.
    - The description says `Closes #<issue>`. This is the issue number, not the task ID.
    - It merges only after CI passes and one reviewer approves.
 4. **After the merge,** check that the issue is closed and the card is in **Done**.
@@ -74,6 +72,6 @@ Status says what people are doing. Whether a task can start comes from its
 
 ## New work
 
-- **A review follow-up:** open an issue titled `<task-id> follow-up: <what>`, and add
-  it to the board from the issue's sidebar (**Projects** → Pulse build).
+- **A review follow-up:** fix small things in the same PR. For anything left for
+  later, open a new issue named after the task, for example `ING-02 follow-up: …`.
 - **A new task or a scope change:** follow [Change a task](tasks.md#change-a-task).

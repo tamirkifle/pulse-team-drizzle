@@ -23,8 +23,13 @@ says:
 
 A task ID starts with its pod: `ING-` (Ingestion), `PRC-` (Processing), `STO-`
 (Storage & Serving), `REL-` (Reliability/DevOps) or `X-` (Cross-pod). A new task gets
-the next ID in its pod. A review follow-up keeps its task's ID, for example
-`ING-02 follow-up: strip only the newline from raw lines`.
+the next ID in its pod. A review follow-up that gets its own issue keeps its task's
+ID, for example `ING-02 follow-up: strip only the newline from raw lines`.
+
+## What is yours
+
+The issue says what is required. How you get there is up to you: one PR or several,
+a checklist or none. You do not need to open more issues for your own steps.
 
 ## What blocks a task
 
@@ -40,8 +45,9 @@ the task that answers the question, for example ING-01.
 
 ## Pods
 
-Owners are per pod (MVP §8). The pod's owners split each task between them at sprint
-planning. [`.github/CODEOWNERS`](../../.github/CODEOWNERS) requests their reviews.
+Owners are per pod (MVP §8). Both owners of a pod are on each of its tasks, and they
+agree who does which part. [`.github/CODEOWNERS`](../../.github/CODEOWNERS) requests
+their reviews.
 Cross-pod tasks name their owner on the issue.
 
 | pod | owners | backups |
@@ -54,6 +60,6 @@ Cross-pod tasks name their owner on the issue.
 ## Change a task
 
 - **A new task:** ask the Tech Lead first. Then open an issue with the next ID in its
-  pod and the same parts as the other issues, and add it to the board.
+  pod and the same parts as the other issues.
 - **A change to a task's scope:** edit the issue, and comment on it to say what
   changed and why.
