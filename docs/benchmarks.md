@@ -72,9 +72,9 @@ same kind of machine. Otherwise it stays `historical`.
 
 ## Planned re-measurements
 
-These are tracked in [the plan](plan/tasks.md):
+These are tracked as [tasks](plan/tasks.md) on the board:
 
-- The unified bench on the demo laptop. It replaces every row above for the success
-  criteria.
-- A naive scan of `telemetry` against the `device_state` latest-state table
+- REL-06: the unified bench on the demo laptop. It replaces every row above for the
+  success criteria.
+- STO-06: a naive scan of `telemetry` against the `device_state` latest-state table
   ([ADR-0003](decisions/adr/0003-storage-and-freshness.md)).
