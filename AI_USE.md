@@ -8,7 +8,8 @@ Every use of an AI tool on this project is recorded here.
 2. Before AI-assisted work is merged or submitted, a person must:
    - **(a)** read every line
    - **(b)** run it and its tests locally
-   - **(c)** get it reviewed in a PR by a member of another pod
+   - **(c)** get it reviewed in a PR by someone who did not write it. If it
+     changes a contract, the consuming pod also reviews it.
    - **(d)** log it below
 3. No number produced by an AI appears in a document unless a committed script reproduces it.
 4. No secrets, credentials or partner-confidential material go into an AI tool.
