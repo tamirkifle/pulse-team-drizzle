@@ -1,0 +1,99 @@
+# PRC-01: Flink next to the team stack, until REL-02 (#49) adds it to docker-compose.yml.
+# An overlay, so it uses the team Kafka and the valid-events topic it creates.
+# Paths are relative to the repo root (the first -f file).
+#
+# The three services, the image and flink/Dockerfile are copied from #49 as they are
+# (at 1c316ce: memory, checkpoint volume, flink-client), so the job is submitted the
+# same way on both. Once #49 is merged, delete this file and flink/Dockerfile.
+
+volumes:
+  flink-checkpoints:
+
+services:
+
+  flink-jobmanager:
+    build:
+      context: ./src/processing/flink
+      dockerfile: Dockerfile
+    image: pulse-flink:1.20.0
+    container_name: pulse-flink-jobmanager
+    command: jobmanager
+    depends_on:
+      kafka: { condition: service_healthy }
+    ports:
+      # Flink's 8081 stays free on the host for the connector's admin API.
+      - "${FLINK_UI_PORT:-8082}:8081"
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        parallelism.default: 1
+        jobmanager.memory.process.size: 512m
+        jobmanager.memory.jvm-metaspace.size: 128m
+        jobmanager.memory.jvm-overhead.min: 64m
+        state.checkpoints.dir: file:///opt/flink/checkpoints
+    volumes:
+      - flink-checkpoints:/opt/flink/checkpoints
+    networks: [pulse]
+    mem_limit: 768m                    # process.size 512m + 256m: the JVM runs past its budget (T43)
+    cpus: 1.0
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8081/overview >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  flink-taskmanager:
+    build:
+      context: ./src/processing/flink
+      dockerfile: Dockerfile
+    image: pulse-flink:1.20.0
+    container_name: pulse-flink-taskmanager
+    command: taskmanager
+    depends_on:
+      flink-jobmanager: { condition: service_healthy }
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.numberOfTaskSlots: 2
+        taskmanager.memory.process.size: 1024m
+        taskmanager.memory.jvm-metaspace.size: 192m
+        taskmanager.memory.jvm-overhead.min: 128m
+        taskmanager.memory.managed.fraction: 0.25
+        state.checkpoints.dir: file:///opt/flink/checkpoints
+    volumes:
+      - flink-checkpoints:/opt/flink/checkpoints
+    networks: [pulse]
+    mem_limit: 1280m                   # process.size 1024m + 256m for the Python workers
+    cpus: 2.0
+    restart: unless-stopped
+    healthcheck:
+      # Healthy once it has registered with the JobManager.
+      test: ["CMD-SHELL", "curl -fsS http://flink-jobmanager:8081/taskmanagers | grep -q '\"id\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  # One-shot job submitter, so the `flink run` client never shares the
+  # JobManager's memory. #49 runs it with `make flink-run JOB=<job>.py`.
+  flink-client:
+    profiles: ["tools"]
+    image: pulse-flink:1.20.0
+    container_name: pulse-flink-client
+    entrypoint: ["flink"]
+    command: ["list", "-m", "flink-jobmanager:8081"]
+    depends_on:
+      flink-jobmanager: { condition: service_healthy }
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        rest.address: flink-jobmanager
+        rest.port: 8081
+      KAFKA_BOOTSTRAP: kafka:9092
+    volumes:
+      - ./src/processing:/opt/pulse/processing:ro
+    networks: [pulse]
+    mem_limit: 512m
+    restart: "no"
