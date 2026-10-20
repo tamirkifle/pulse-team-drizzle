@@ -1,0 +1,77 @@
+# GitHub Project guide
+
+How the team tracks the build on the GitHub Project
+[**Pulse build**](https://github.com/users/tamirkifle/projects/1/views/2). It is also
+on the repo's **Projects** tab.
+
+Every task is one issue on the board, titled with its task ID, for example
+`ING-04: Validator service`. The issue holds the whole task: what it consumes and
+produces, what blocks it, when it is due, and its done-when check. [Tasks](tasks.md)
+holds the rules for cutting and blocking tasks, and who owns each pod.
+
+## Rules
+
+1. **Move your card** when you start and when you finish.
+2. **Every PR links its issue.** Write `Closes #<issue>` in the PR description.
+3. **Done means the issue's done-when check passed**, not only that the code merged.
+
+Everything else is up to you. The issue says what is required; how you get there is
+yours ([Tasks](tasks.md#what-is-yours)).
+
+## Status
+
+```
+Todo ──► In Progress ──► Done
+```
+
+| status | use it when |
+|---|---|
+| Todo | Nobody has started |
+| In Progress | Someone is working on it, or its PR is open |
+| Done | The done-when check in the issue passed |
+
+Status says what people are doing. Whether a task can start comes from its
+**blocked by** links ([what blocks a task](tasks.md#what-blocks-a-task)), not from
+its status. A card with a Blocked icon waits on an open task.
+
+## Fields
+
+| field | holds |
+|---|---|
+| Status | Todo, In Progress or Done |
+| Pod | Ingestion, Processing, Storage & Serving, Reliability/DevOps or Cross-pod |
+| Due | The task's due date, from [milestones](milestones.md) |
+| Milestone | The build milestone, from [milestones](milestones.md) |
+
+## Find your work
+
+| view | shows |
+|---|---|
+| [My Work](https://github.com/users/tamirkifle/projects/1/views/6) | Your open tasks, by status. A Blocked icon means a blocker is still open. |
+| [Ready](https://github.com/users/tamirkifle/projects/1/views/3) | Tasks nobody has started and no open task blocks, by pod |
+| [Blocked](https://github.com/users/tamirkifle/projects/1/views/4) | Tasks that wait on an open task |
+| [Next 7 days](https://github.com/users/tamirkifle/projects/1/views/7) | Open tasks due in the next week or overdue, by milestone |
+| [Board](https://github.com/users/tamirkifle/projects/1/views/2), [All Tasks](https://github.com/users/tamirkifle/projects/1/views/1) | Everything, by status or as a table |
+
+- Other filters: `pod:Processing`, `milestone:"Thin slice (Oct 23)"`.
+- Both owners of a pod are assigned to each of its tasks. Agree between you who does
+  which part. You do not need to open more issues for it.
+
+## Work on a task
+
+1. **Start.** Move the card to **In Progress**.
+2. **Branch** from `development`. A name like `feature/ing-04-validator` helps, but
+   any clear name works.
+3. **Open a PR** into `development`:
+   - Start the title with the task ID if you can, for example `ING-04: validator service`.
+   - The description says `Closes #<issue>`. This is the issue number, not the task ID.
+   - It merges only after CI passes and one reviewer approves.
+4. **After the merge,** check that the issue is closed and the card is in **Done**.
+   If not, close the issue yourself. GitHub closes issues automatically only on
+   merges into the default branch.
+
+## New work
+
+- **A review follow-up:** fix small things in the same PR. For anything left for
+  later, open a new issue named after the task, for example `ING-02 follow-up: …`.
+- **A new task or a scope change:** follow [Change a task](tasks.md#change-a-task).
