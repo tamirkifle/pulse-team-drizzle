@@ -20,7 +20,7 @@ The Compose project is named `pulse`. All services share one bridge network,
 | `console` | `pulse-console:dev` | `tools` | 8080:8080 | emulator healthy | 256 MB | — | exists |
 | `validator` | `pulse-py` | default | — | kafka healthy, topics done | 256 MB (target) | `/metrics` answers | planned |
 | `dlq-sink` | `pulse-py` | default | — | kafka, timescaledb healthy | 256 MB (target) | `/metrics` answers | planned |
-| `flink-jobmanager` | `pulse-flink:1.20.0` (built from `infra/flink/`: `flink:1.20.0-java17` + PyFlink + Kafka connector 3.3.0-1.20) | default | 8082:8081 (Flink UI) | kafka healthy | 768 MB (Flink `process.size` 512 MB) | REST `/overview` | exists (REL-02) |
+| `flink-jobmanager` | `pulse-flink:1.20.0` (built from `infra/flink/`: `flink:1.20.0-java17` + PyFlink + Kafka connector 3.3.0-1.20) | default | 8082:8081 (Flink UI) | kafka healthy | 896 MB (Flink `process.size` 512 MB) | REST `/overview` | exists (REL-02) |
 | `flink-taskmanager` | `pulse-flink:1.20.0` (same image), 2 slots | default | — | flink-jobmanager healthy | 1.25 GB (Flink `process.size` 1 GB) | registered with the JobManager | exists (REL-02) |
 | `flink-client` | `pulse-flink:1.20.0` (one-shot `flink` CLI) | `tools` | — | flink-jobmanager healthy | 512 MB | runs once, then exits | exists (REL-02) |
 | `timescaledb` | `timescale/timescaledb:2.17.2-pg16`, database and user `pulse` | default | 5432:5432 | — | 512 MB | `pg_isready` | exists (REL-02) |
@@ -102,7 +102,7 @@ shared by the JobManager and the TaskManager, so a killed TaskManager (F2) can r
   at about 1.3 GB ([T42](../benchmarks.md#tests)). Docker Desktop on an 8 GB laptop gets
   3.83 GB ([T40](../benchmarks.md#tests)).
 - **Limits are ceilings, not usage.** The default profile's ceilings add up to
-  about 4.75 GB for the services that exist, plus 0.5 GB of targets for the validator
+  about 4.9 GB for the services that exist, plus 0.5 GB of targets for the validator
   and the DLQ sink.
 - **Target:** actual usage, measured with `make mem`, stays under **3.5 GB**, so the
   stack fits the smallest team laptop. This is the trigger in ADR-0008. Measure it

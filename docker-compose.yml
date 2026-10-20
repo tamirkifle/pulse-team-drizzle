@@ -11,7 +11,7 @@
 # Memory ceilings are deliberate. Docker Desktop allocates its own limit,
 # separate from host RAM (check: docker info --format '{{.MemTotal}}').
 # Measured 2026-10-09 on an 8 GB laptop: Docker had only 3.83 GB to give.
-# The default profile's ceilings add up to about 4.75 GB; actual use must stay
+# The default profile's ceilings add up to about 4.9 GB; actual use must stay
 # under 3.5 GB (ADR-0008). Check with `make mem`.
 
 name: pulse
@@ -172,7 +172,7 @@ services:
     volumes:
       - flink-checkpoints:/opt/flink/checkpoints
     networks: [pulse]
-    mem_limit: 768m                    # process.size 512m + 256m: the JVM runs past its budget (T43)
+    mem_limit: 896m                    # process.size 512m + 384m: the JVM settles near 620 MB after a few jobs (T43)
     cpus: 1.0
     restart: unless-stopped
     healthcheck:
