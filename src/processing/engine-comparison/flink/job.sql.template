@@ -1,6 +1,10 @@
--- Flink slice: per-device per-minute aggregation for the historical question (T25),
+-- Flink slice: per-device per-minute aggregation for the historical question (PRC-08),
 -- event time, 10 s lateness bound. __IN__ / __OUT__ / __GROUP__ are replaced by run_all.sh.
+-- Checkpoints every 10 s (default exactly-once barrier alignment, as in the pipeline) with an
+-- at-least-once sink, as the pipeline needs for restart recovery (F2);
+-- Spark writes its offsets and state on every micro-batch, so both engines do durability work.
 SET 'execution.runtime-mode' = 'streaming';
+SET 'execution.checkpointing.interval' = '10s';
 SET 'parallelism.default' = '2';
 SET 'table.local-time-zone' = 'UTC';
 SET 'pipeline.name' = 'pulse-1m-__IN__';
@@ -38,7 +42,7 @@ CREATE TABLE sink (
   'connector' = 'kafka',
   'topic' = '__OUT__',
   'properties.bootstrap.servers' = 'kafka:9092',
-  'sink.delivery-guarantee' = 'none',
+  'sink.delivery-guarantee' = 'at-least-once',
   'format' = 'json'
 );
 

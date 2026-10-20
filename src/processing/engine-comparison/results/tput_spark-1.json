@@ -1,1 +1,1 @@
-{"label": "spark-1", "windows": 51000, "wall_span_s": 29.0, "event_s_per_wall_s": 86.6, "throughput_ev_s": 86599}
+{"label": "spark-1", "windows": 51000, "wall_span_s": 30.3, "event_s_per_wall_s": 83.2, "throughput_ev_s": 83162}

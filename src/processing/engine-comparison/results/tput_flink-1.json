@@ -1,1 +1,1 @@
-{"label": "flink-1", "windows": 51000, "wall_span_s": 16.5, "event_s_per_wall_s": 151.3, "throughput_ev_s": 151265}
+{"label": "flink-1", "windows": 51000, "wall_span_s": 17.7, "event_s_per_wall_s": 140.4, "throughput_ev_s": 140443}

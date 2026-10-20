@@ -1,1 +1,1 @@
-{"label": "flink-3", "windows": 2200, "windows_scored": 2000, "delay_p50_s": 10.27, "delay_p95_s": 10.55, "delay_max_s": 10.56, "overhead_p95_s": 0.55}
+{"label": "flink-3", "windows": 2200, "windows_scored": 2000, "delay_p50_s": 10.24, "delay_p95_s": 10.95, "delay_max_s": 10.96, "overhead_p95_s": 0.95}

@@ -8,9 +8,10 @@ set -euo pipefail
 export MSYS_NO_PATHCONV=1
 HERE="$(cd "$(dirname "$0")" && pwd -W 2>/dev/null || pwd)"
 NET=bench
-FLINK_IMG=flink:1.18.1-scala_2.12-java11
+FLINK_IMG=flink:1.20.0-java17             # same base and connector as the pipeline (infra/flink/Dockerfile, #49)
 SPARK_IMG=apache/spark:3.5.3-python3
-KAFKA_JAR=flink-sql-connector-kafka-3.2.0-1.18.jar
+KAFKA_JAR=flink-sql-connector-kafka-3.3.0-1.20.jar
+CKPT=bench-flink-ckpt                     # Flink checkpoint volume, shared by JobManager and TaskManager
 TPUT_DEVICES=1000
 TPUT_SECS=3000
 
@@ -19,12 +20,14 @@ topic() { kt --create --if-not-exists --topic "$1" --partitions 2 --replication-
 tools() { docker run --rm --network $NET -v "$HERE/data:/data" -v "$HERE/results:/results" bench-tools "$@"; }
 
 start_flink() {   # $1 in-topic  $2 out-topic
+  docker volume rm $CKPT >/dev/null 2>&1 || true    # each run starts without old checkpoints
+  docker run --rm -v $CKPT:/ckpt --entrypoint sh bench-tools -c 'chown 9999:9999 /ckpt'   # owned by the flink user
   docker run -d --name fjm --network $NET --network-alias jm --memory 1200m \
-    -e FLINK_PROPERTIES=$'jobmanager.rpc.address: jm\njobmanager.memory.process.size: 1024m' \
-    -v "$HERE/jars:/jars" -v "$HERE/flink:/job" $FLINK_IMG jobmanager >/dev/null
+    -e FLINK_PROPERTIES=$'jobmanager.rpc.address: jm\njobmanager.memory.process.size: 1024m\nstate.checkpoints.dir: file:///ckpt' \
+    -v $CKPT:/ckpt -v "$HERE/jars:/jars" -v "$HERE/flink:/job" $FLINK_IMG jobmanager >/dev/null
   docker run -d --name ftm --network $NET --cpus 2 --memory 2g \
-    -e FLINK_PROPERTIES=$'jobmanager.rpc.address: jm\ntaskmanager.numberOfTaskSlots: 2\ntaskmanager.memory.process.size: 1800m' \
-    $FLINK_IMG taskmanager >/dev/null
+    -e FLINK_PROPERTIES=$'jobmanager.rpc.address: jm\ntaskmanager.numberOfTaskSlots: 2\ntaskmanager.memory.process.size: 1800m\nstate.checkpoints.dir: file:///ckpt' \
+    -v $CKPT:/ckpt $FLINK_IMG taskmanager >/dev/null
   sed "s/__IN__/$1/g; s/__OUT__/$2/g; s/__GROUP__/flink-$1/g" flink/job.sql.template > flink/run.sql
   for i in $(seq 1 60); do docker exec fjm curl -sf localhost:8081/taskmanagers 2>/dev/null | grep -q '"slotsNumber":2' && break; sleep 2; done
   docker exec fjm ./bin/sql-client.sh -j /jars/$KAFKA_JAR -f /job/run.sql >/dev/null
@@ -69,7 +72,7 @@ setup)
   for i in $(seq 1 60); do kt --list >/dev/null 2>&1 && break; sleep 2; done
   docker build -q -t bench-tools tools >/dev/null
   mkdir -p jars
-  [ -f jars/$KAFKA_JAR ] || curl -sSfL -o jars/$KAFKA_JAR https://repo1.maven.org/maven2/org/apache/flink/flink-sql-connector-kafka/3.2.0-1.18/$KAFKA_JAR
+  [ -f jars/$KAFKA_JAR ] || curl -sSfL -o jars/$KAFKA_JAR https://repo1.maven.org/maven2/org/apache/flink/flink-sql-connector-kafka/3.3.0-1.20/$KAFKA_JAR
   mkdir -p results
   # warm the Spark --packages cache so later start-up times are comparable
   topic warmup-in; start_spark warmup-in warmup-out; stop_engines
@@ -103,7 +106,7 @@ tput)
   kill $SP; stop_engines
   ;;
 teardown)
-  stop_engines; docker rm -f bk >/dev/null 2>&1 || true; docker network rm $NET >/dev/null 2>&1 || true
+  stop_engines; docker rm -f bk >/dev/null 2>&1 || true; docker volume rm $CKPT >/dev/null 2>&1 || true; docker network rm $NET >/dev/null 2>&1 || true
   ;;
 *) echo "usage: $0 setup|latency <run>|tput <run>|teardown"; exit 1 ;;
 esac

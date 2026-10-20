@@ -1,4 +1,4 @@
-"""Spark slice: per-device per-minute aggregation for the historical question (T25),
+"""Spark slice: per-device per-minute aggregation for the historical question (PRC-08),
 event time, 10 s lateness bound. Same logic as flink/job.sql.template.
 
 Usage: spark-submit job.py <in_topic> <out_topic> [max_offsets_per_trigger]

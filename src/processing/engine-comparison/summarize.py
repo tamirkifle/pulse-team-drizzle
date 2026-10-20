@@ -39,8 +39,12 @@ cmp_ = load("compare_*.json")
 s_lat = stats("latency-*", ["ftm", "fjm", "spk"])
 s_tp = {**stats("tput-flink-*", ["ftm", "fjm"]), **stats("tput-spark-*", ["spk"])}
 
+def runs(d, what):   # "3 latency runs", or "3 Flink / 2 Spark throughput runs" when the engines differ
+    n = {e: len(d[e]) for e in ("flink", "spark")}
+    return f"{n['flink']} {what} runs" if n["flink"] == n["spark"] else f"{n['flink']} Flink / {n['spark']} Spark {what} runs"
+
 L = ["Method, inputs and conditions: see [README.md](README.md). Values are the **median of "
-     f"{len(lat['flink'])} latency runs and {len(tp['flink'])} throughput runs**. "
+     f"{runs(lat, 'latency')} and {runs(tp, 'throughput')}**. "
      "Worker caps: 2 CPUs / 2 GB per engine. CPU % is of one core (200 % = both cores busy).", "",
      "## Latency (recorded emulator data at soak-200 pace, 1-min windows, 10 s lateness bound)", "",
      "| Engine | delay p50 | delay p95 | engine overhead p95 (delay − 10 s) | delay max | windows scored |",

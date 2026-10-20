@@ -1,6 +1,6 @@
 # Engine comparison: Flink vs Spark Structured Streaming (PRC-06 spike)
 
-**Purpose:** run the same narrow slice on both engines and choose the primary engine on evidence ([ADR-0006](../../../docs/decisions/adr/0006-stream-processing-stack.md), M6). Tracker tasks T11 (plan) and T41 (comparison). Results: [RESULTS.md](RESULTS.md); benchmark rows T42–T43 in [docs/benchmarks.md](../../../docs/benchmarks.md).
+**Purpose:** run the same narrow slice on both engines and choose the primary engine on evidence ([ADR-0006](../../../docs/decisions/adr/0006-stream-processing-stack.md), M6). Tracker task PRC-06. Results: [RESULTS.md](RESULTS.md); benchmark rows T42–T43 in [docs/benchmarks.md](../../../docs/benchmarks.md).
 
 > **Spike, not the final PRC-06 run.** This is a standalone harness with its own Kafka, run before the pipeline exists. It does not read `valid-events` yet. PRC-06 re-runs the same slice on `valid-events` via the `comparison` Compose profile (REL-05).
 
@@ -35,8 +35,10 @@ For latency, both engines consume the **same replay at the same time** (one prod
 ## 3. Conditions
 - One laptop (16 logical CPUs, 16 GB RAM; Docker Desktop with 8 GB), single Kafka broker (KRaft), 2 partitions
 - Each engine capped at **2 CPUs / 2 GB** for its worker: Flink TaskManager (2 slots, parallelism 2) and Spark `local[2]` (shuffle partitions 2, 1 s trigger). The Flink JobManager runs in a separate 1.2 GB container and is reported separately
+- Versions: Flink **1.20.0** (`flink:1.20.0-java17`, Kafka connector 3.3.0-1.20, the same as the pipeline image in `infra/flink/Dockerfile`); Spark 3.5.3
+- **Both engines do durability work.** Flink checkpoints every **10 s** (default exactly-once barrier alignment, as in the pipeline; file system checkpoint storage on a shared volume) and its Kafka sink is **at-least-once**, as the pipeline needs for restart recovery (F2). Spark writes its offsets and state store to its checkpoint location on every 1 s micro-batch
 - Output to a Kafka topic, not the database, so storage cannot be the bottleneck
-- First window excluded as warm-up; 3 runs per test, median reported (latency also has a 4th, human verification run)
+- First window excluded as warm-up; 3 runs per test, median reported
 
 ## 4. Metrics
 | Metric | Definition |
@@ -56,11 +58,12 @@ Choose the engine that is **correct** (identical rows) and has the lower p95 ove
 
 ## 7. Limits
 - No full pipeline yet (no validator, no DB): this compares the engines only
+- **No Python per event on either side.** The Flink slice is Flink SQL and the Spark slice uses built-in DataFrame functions, so both run entirely inside the JVM. The pipeline job runs a Python function per event (PyFlink, `flink run -py`), which adds Python–JVM overhead that this spike does not measure. PRC-06 measures Flink the way the pipeline runs it, with Spark matched (Python per event)
 - One machine; numbers depend on hardware, so the **ratio** between engines matters more than absolute values
 - `missing` only sees gaps inside a window; a dropout crossing a window boundary is split across two rows
 
 ## 8. Time-box
-Run on Oct 16 on recorded + synthetic data. Re-run on real `valid-events` once the pipeline exists (PRC-06, due Nov 20). If behind, keep only the latency test.
+First run on Oct 16 (Flink 1.18, no checkpoints; kept in `results/2026-10-16_flink1.18_no-checkpoint/`). Re-run on Oct 20 with Flink 1.20 and checkpoints on, after review; [RESULTS.md](RESULTS.md) reports the Oct 20 runs. Re-run on real `valid-events` once the pipeline exists (PRC-06, due Nov 20). If behind, keep only the latency test.
 
 ## Run it
 Needs Docker and Git Bash (Windows) or any bash. Uses its own network `bench` and Kafka, separate from the team Compose stack.
