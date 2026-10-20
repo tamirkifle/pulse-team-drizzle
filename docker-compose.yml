@@ -8,7 +8,7 @@
 # Memory ceilings are deliberate. Docker Desktop allocates its own limit,
 # separate from host RAM (check: docker info --format '{{.MemTotal}}').
 # Measured 2026-10-09 on an 8 GB laptop: Docker had only 3.83 GB to give.
-# The default profile's ceilings add up to about 4.3 GB; actual use must stay
+# The default profile's ceilings add up to about 4.75 GB; actual use must stay
 # under 3.5 GB (ADR-0008). Check with `make mem`.
 
 name: pulse
@@ -133,10 +133,13 @@ services:
     restart: unless-stopped
 
   # ------------------------------------------------------------ processing
-  # Flink session cluster. The Processing pod submits its PyFlink job to it:
-  #   docker compose exec flink-jobmanager flink run -d -py /opt/pulse/processing/<job>.py
-  # Memory sizes are the container ceilings (deployment.md). Metaspace and JVM
-  # overhead are lowered from Flink's defaults so the heap still fits inside them.
+  # Flink session cluster. The Processing pod submits its PyFlink job from the
+  # flink-client container below, never from inside the JobManager:
+  #   make flink-run JOB=<job>.py
+  # Each container's mem_limit sits above Flink's process.size, so the Python
+  # workers and other non-JVM memory have room (measured: T43 in benchmarks.md).
+  # Metaspace and JVM overhead are lowered from Flink's defaults so the heap
+  # still fits inside process.size.
   flink-jobmanager:
     build:
       context: ./infra/flink
@@ -159,9 +162,8 @@ services:
         state.checkpoints.dir: file:///opt/flink/checkpoints
     volumes:
       - flink-checkpoints:/opt/flink/checkpoints
-      - ./src/processing:/opt/pulse/processing:ro
     networks: [pulse]
-    mem_limit: 512m
+    mem_limit: 768m                    # process.size 512m + 256m: the JVM runs past its budget (T43)
     cpus: 1.0
     restart: unless-stopped
     healthcheck:
@@ -192,7 +194,7 @@ services:
     volumes:
       - flink-checkpoints:/opt/flink/checkpoints
     networks: [pulse]
-    mem_limit: 1g
+    mem_limit: 1280m                   # process.size 1024m + 256m for the Python workers
     cpus: 2.0
     restart: unless-stopped
     healthcheck:
@@ -202,6 +204,29 @@ services:
       timeout: 5s
       retries: 12
       start_period: 20s
+
+  # One-shot job submitter, so the `flink run` client (a JVM plus Python) never
+  # shares the JobManager's memory. Same image; jobs in src/processing/.
+  #   docker compose run --rm flink-client run -d -py /opt/pulse/processing/<job>.py
+  flink-client:
+    profiles: ["tools"]
+    image: pulse-flink:1.20.0
+    container_name: pulse-flink-client
+    entrypoint: ["flink"]
+    command: ["list", "-m", "flink-jobmanager:8081"]   # harmless default for `make tools`
+    depends_on:
+      flink-jobmanager: { condition: service_healthy }
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        rest.address: flink-jobmanager
+        rest.port: 8081
+      KAFKA_BOOTSTRAP: kafka:9092
+    volumes:
+      - ./src/processing:/opt/pulse/processing:ro
+    networks: [pulse]
+    mem_limit: 512m
+    restart: "no"
 
   # --------------------------------------------------------------- storage
   # The Storage & Serving pod's schema goes in src/storage-serving/timescaledb/init/

@@ -20,8 +20,9 @@ The Compose project is named `pulse`. All services share one bridge network,
 | `console` | `pulse-console:dev` | `tools` | 8080:8080 | emulator healthy | 256 MB | — | exists |
 | `validator` | `pulse-py` | default | — | kafka healthy, topics done | 256 MB (target) | `/metrics` answers | planned |
 | `dlq-sink` | `pulse-py` | default | — | kafka, timescaledb healthy | 256 MB (target) | `/metrics` answers | planned |
-| `flink-jobmanager` | `pulse-flink:1.20.0` (built from `infra/flink/`: `flink:1.20.0-java17` + PyFlink + Kafka connector 3.3.0-1.20) | default | 8082:8081 (Flink UI) | kafka healthy | 512 MB | REST `/overview` | exists (REL-02) |
-| `flink-taskmanager` | `pulse-flink:1.20.0` (same image), 2 slots | default | — | flink-jobmanager healthy | 1 GB | registered with the JobManager | exists (REL-02) |
+| `flink-jobmanager` | `pulse-flink:1.20.0` (built from `infra/flink/`: `flink:1.20.0-java17` + PyFlink + Kafka connector 3.3.0-1.20) | default | 8082:8081 (Flink UI) | kafka healthy | 768 MB (Flink `process.size` 512 MB) | REST `/overview` | exists (REL-02) |
+| `flink-taskmanager` | `pulse-flink:1.20.0` (same image), 2 slots | default | — | flink-jobmanager healthy | 1.25 GB (Flink `process.size` 1 GB) | registered with the JobManager | exists (REL-02) |
+| `flink-client` | `pulse-flink:1.20.0` (one-shot `flink` CLI) | `tools` | — | flink-jobmanager healthy | 512 MB | runs once, then exits | exists (REL-02) |
 | `timescaledb` | `timescale/timescaledb:2.17.2-pg16`, database and user `pulse` | default | 5432:5432 | — | 512 MB | `pg_isready` | exists (REL-02) |
 | `prometheus` | `prom/prometheus:v3.5.0`, 2-day retention | default | 9090:9090 | — | 256 MB | `/-/ready` | exists (REL-02) |
 | `grafana` | `grafana/grafana-oss:11.6.0`, 1 s minimum refresh | default | 3000:3000 | timescaledb, prometheus healthy | 256 MB | `/api/health` | exists (REL-02) |
@@ -35,7 +36,7 @@ The memory limits marked *target* are budgets, not measurements.
 | profile | services | when |
 |---|---|---|
 | default (no profile) | emulator, kafka, topics, connector, validator, dlq-sink, Flink, TimescaleDB, Prometheus, Grafana | `make up`: the core pipeline |
-| `tools` | console, pulsectl | Operator tools. The console is a second direct reader of the emulator, so never run it during a measured run. |
+| `tools` | console, pulsectl, flink-client | Operator tools. The console is a second direct reader of the emulator, so never run it during a measured run. |
 | `comparison` | spark | Only for the engine comparison ([L-comparison](../decisions/log.md)) |
 
 The demo is meant to be the core pipeline only ([L-demo-profile](../decisions/log.md),
@@ -64,7 +65,7 @@ with no change to `docker-compose.yml`:
 
 | what | put it in | mounted at | picked up |
 |---|---|---|---|
-| Flink jobs (Processing) | `src/processing/` | `/opt/pulse/processing` on `flink-jobmanager` | `docker compose exec flink-jobmanager flink run -d -py /opt/pulse/processing/<job>.py` |
+| Flink jobs (Processing) | `src/processing/` | `/opt/pulse/processing` on `flink-client` | `make flink-run JOB=<job>.py` (path relative to `src/processing/`); `make flink-jobs` lists them |
 | Database schema (STO-01) | `src/storage-serving/timescaledb/init/*.sql` | `/pulse-init` on `timescaledb` | Once, in file-name order, on the first start with an empty volume. After a change: `make clean && make up`. |
 | Grafana data sources and dashboards (STO-02) | `src/storage-serving/grafana/provisioning/` (`datasources/`, `dashboards/`) | `/etc/grafana/provisioning` | On every Grafana start |
 | Prometheus scrape targets (REL-03) | `infra/prometheus/prometheus.yml` | `/etc/prometheus/prometheus.yml` | On restart, or `curl -X POST localhost:9090/-/reload` |
@@ -73,6 +74,13 @@ The schema runs through `infra/timescaledb/010_pulse_schema.sh`, not by mounting
 folder over `/docker-entrypoint-initdb.d`. That directory holds the image's own scripts
 that create the `timescaledb` extension and tune memory, and a folder mount would hide
 them.
+
+**Flink memory.** Each Flink container's limit sits above Flink's own `process.size`,
+because the JVM runs past that budget (thread stacks, compiled code) and the
+TaskManager's Python workers need room too. With both equal, the containers hit
+their limits thousands of times under the spike job ([T43](../benchmarks.md#tests)).
+Jobs are submitted from the separate `flink-client` container, so the `flink run`
+client (a JVM plus Python, about 215 MB) never shares the JobManager's memory.
 
 Flink keeps checkpoints in the `flink-checkpoints` volume (`/opt/flink/checkpoints`),
 shared by the JobManager and the TaskManager, so a killed TaskManager (F2) can restore.
@@ -83,7 +91,7 @@ shared by the JobManager and the TaskManager, so a killed TaskManager (F2) can r
   at about 1.3 GB ([T42](../benchmarks.md#tests)). Docker Desktop on an 8 GB laptop gets
   3.83 GB ([T40](../benchmarks.md#tests)).
 - **Limits are ceilings, not usage.** The default profile's ceilings add up to
-  about 4.3 GB for the services that exist, plus 0.5 GB of targets for the validator
+  about 4.75 GB for the services that exist, plus 0.5 GB of targets for the validator
   and the DLQ sink.
 - **Target:** actual usage, measured with `make mem`, stays under **3.5 GB**, so the
   stack fits the smallest team laptop. This is the trigger in ADR-0008. Measure it

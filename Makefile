@@ -60,7 +60,14 @@ ports:           ## where everything is
 psql:            ## open a psql shell on TimescaleDB
 	$(COMPOSE) exec timescaledb psql -U pulse -d pulse
 
+flink-run:       ## submit a PyFlink job from src/processing/: make flink-run JOB=<job>.py
+	@test -n "$(JOB)" || { echo "  usage: make flink-run JOB=<path under src/processing/>"; exit 1; }
+	$(COMPOSE) run --rm flink-client run -m flink-jobmanager:8081 -d -py /opt/pulse/processing/$(JOB)
+
+flink-jobs:      ## list the jobs on the Flink cluster
+	$(COMPOSE) run --rm flink-client list -m flink-jobmanager:8081
+
 config:          ## validate docker-compose.yml
 	$(COMPOSE) config -q && echo "  docker-compose.yml is valid"
 
-.PHONY: help up tools down clean logs topics tail-raw counts reset preflight mem ports psql config
+.PHONY: help up tools down clean logs topics tail-raw counts reset preflight mem ports psql flink-run flink-jobs config

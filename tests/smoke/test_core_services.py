@@ -57,6 +57,29 @@ def test_flink_image_has_pyflink_and_the_kafka_connector():
     assert "flink-sql-connector-kafka" in out.stdout
 
 
+@pytest.mark.parametrize("service,key", [
+    ("flink-jobmanager", "jobmanager.memory.process.size"),
+    ("flink-taskmanager", "taskmanager.memory.process.size"),
+])
+def test_flink_containers_have_headroom_above_process_size(service, key):
+    """The JVM runs past process.size and the Python workers need room (T43)."""
+    def sh(cmd):
+        return subprocess.run(["docker", "compose", "exec", "-T", service, "sh", "-c", cmd],
+                              capture_output=True, text=True, timeout=30).stdout
+    limit_mb = int(sh("cat /sys/fs/cgroup/memory.max")) // 2**20
+    line = [l for l in sh("env").splitlines() if key in l][0]
+    process_mb = int(line.split(":")[1].strip().rstrip("m"))
+    assert limit_mb >= process_mb + 128, f"{service}: limit {limit_mb} MB, process.size {process_mb} MB"
+
+
+def test_jobs_are_submitted_from_flink_client():
+    """The `flink run` client must not share the JobManager's memory."""
+    out = subprocess.run(["docker", "compose", "run", "--rm", "flink-client",
+                          "list", "-m", "flink-jobmanager:8081"],
+                         capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr[-500:]
+
+
 def test_timescaledb_has_the_extension():
     out = subprocess.run(
         ["docker", "compose", "exec", "-T", "timescaledb", "psql", "-U", "pulse",
