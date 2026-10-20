@@ -16,7 +16,7 @@ tools:           ## start the core stack plus the operator console
 down:            ## stop everything, keep volumes
 	$(COMPOSE) down
 
-clean:           ## stop everything and delete volumes
+clean:           ## stop everything and delete ALL volumes, Kafka's data included
 	$(COMPOSE) down -v
 
 logs:            ## follow all logs
@@ -39,7 +39,9 @@ reset:           ## RULE 1 - clear injected failures before a measured run
 	@curl -s -X POST localhost:$${EMULATOR_CONTROL_PORT:-9001}/reset && echo "  failures cleared"
 
 preflight:       ## RULE 3 - confirm no stale process is holding our ports
-	@for p in 9000 9001 29092 8080 8082 5432 9090 3000; do \
+	@for p in $${EMULATOR_DATA_PORT:-9000} $${EMULATOR_CONTROL_PORT:-9001} $${KAFKA_PORT:-29092} \
+	         $${CONSOLE_PORT:-8080} $${FLINK_UI_PORT:-8082} $${TIMESCALEDB_PORT:-5432} \
+	         $${PROMETHEUS_PORT:-9090} $${GRAFANA_PORT:-3000}; do \
 	  if lsof -nP -iTCP:$$p -sTCP:LISTEN >/dev/null 2>&1; then \
 	    echo "  port $$p IS IN USE:"; lsof -nP -iTCP:$$p -sTCP:LISTEN | tail -n +2 | sed 's/^/    /'; \
 	  else echo "  port $$p free"; fi; done
@@ -60,6 +62,12 @@ ports:           ## where everything is
 psql:            ## open a psql shell on TimescaleDB
 	$(COMPOSE) exec timescaledb psql -U pulse -d pulse
 
+db-reset:        ## re-apply the schema: drop ONLY the TimescaleDB volume (Kafka's data stays)
+	$(COMPOSE) rm -sf timescaledb
+	docker volume rm -f pulse_timescaledb-data
+	$(COMPOSE) up -d --wait timescaledb
+	@echo "  schema re-applied from src/storage-serving/timescaledb/init/"
+
 flink-run:       ## submit a PyFlink job from src/processing/: make flink-run JOB=<job>.py
 	@test -n "$(JOB)" || { echo "  usage: make flink-run JOB=<path under src/processing/>"; exit 1; }
 	$(COMPOSE) run --rm flink-client run -m flink-jobmanager:8081 -d -py /opt/pulse/processing/$(JOB)
@@ -70,4 +78,4 @@ flink-jobs:      ## list the jobs on the Flink cluster
 config:          ## validate docker-compose.yml
 	$(COMPOSE) config -q && echo "  docker-compose.yml is valid"
 
-.PHONY: help up tools down clean logs topics tail-raw counts reset preflight mem ports psql flink-run flink-jobs config
+.PHONY: help up tools down clean logs topics tail-raw counts reset preflight mem ports psql db-reset flink-run flink-jobs config

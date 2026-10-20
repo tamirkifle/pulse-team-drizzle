@@ -7,7 +7,12 @@
 # be created.
 #
 # Postgres runs init scripts only on the first start with an empty data volume.
-# After changing the schema, run `make clean && make up` to apply it again.
+# After changing the schema, run `make db-reset` to apply it again. It drops only
+# this database's volume; Kafka's data stays.
+#
+# The last step writes pulse_meta.init_done, and the Compose healthcheck needs that
+# row. If a file fails, the script stops before it, so the database stays unhealthy
+# instead of coming back healthy with a partial schema after a restart.
 set -euo pipefail
 shopt -s nullglob
 
@@ -15,3 +20,10 @@ for f in /pulse-init/*.sql; do
   echo "pulse: applying $f"
   psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f "$f"
 done
+
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
+CREATE SCHEMA IF NOT EXISTS pulse_meta;
+CREATE TABLE IF NOT EXISTS pulse_meta.init_done (done_at timestamptz NOT NULL DEFAULT now());
+INSERT INTO pulse_meta.init_done DEFAULT VALUES;
+SQL
+echo "pulse: schema applied"

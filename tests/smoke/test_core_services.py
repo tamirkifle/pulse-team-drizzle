@@ -2,15 +2,21 @@
 REL-02: every core service in docker-compose.yml comes up healthy under `make up`.
 Skipped automatically when the stack is not up, so CI stays green without Docker.
 """
-import json, pathlib, subprocess, sys, urllib.request
+import json, os, pathlib, subprocess, sys, time, urllib.request
 import pytest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from conftest import port_open
 
+# Same variables and defaults as docker-compose.yml, so a moved port still works.
+CONTROL_PORT = int(os.getenv("EMULATOR_CONTROL_PORT", "9001"))
+FLINK_UI = f"http://localhost:{os.getenv('FLINK_UI_PORT', '8082')}"
+PROMETHEUS = f"http://localhost:{os.getenv('PROMETHEUS_PORT', '9090')}"
+GRAFANA = f"http://localhost:{os.getenv('GRAFANA_PORT', '3000')}"
+
 pytestmark = [
     pytest.mark.smoke,
-    pytest.mark.skipif(not port_open("localhost", 9001),
+    pytest.mark.skipif(not port_open("localhost", CONTROL_PORT),
                        reason="stack is not running - `make up` first"),
 ]
 
@@ -42,9 +48,10 @@ def test_every_core_service_is_healthy():
 
 
 def test_flink_has_a_taskmanager_with_free_slots():
-    o = json.loads(get("http://localhost:8082/overview"))
+    """A job submitted now must get a slot, not wait forever."""
+    o = json.loads(get(f"{FLINK_UI}/overview"))
     assert o["taskmanagers"] >= 1
-    assert o["slots-total"] >= 2
+    assert o["slots-available"] >= 1, f"no free slot: {o['slots-available']} of {o['slots-total']}"
 
 
 def test_flink_image_has_pyflink_and_the_kafka_connector():
@@ -80,6 +87,26 @@ def test_jobs_are_submitted_from_flink_client():
     assert out.returncode == 0, out.stderr[-500:]
 
 
+def test_timescaledb_init_completed():
+    """The marker is written last, so its row means every schema file applied."""
+    out = subprocess.run(
+        ["docker", "compose", "exec", "-T", "timescaledb", "psql", "-U", "pulse",
+         "-d", "pulse", "-tAc", "SELECT count(*) FROM pulse_meta.init_done"],
+        capture_output=True, text=True, timeout=30)
+    assert out.stdout.strip() not in ("", "0"), out.stderr
+
+
+def test_published_ports_are_loopback_only():
+    """Default passwords (admin/admin, pulse/pulse) must not be reachable from the LAN."""
+    if os.getenv("BIND_ADDR", "127.0.0.1") != "127.0.0.1":
+        pytest.skip("BIND_ADDR opens the ports on purpose")
+    out = subprocess.run(["docker", "compose", "ps", "--format", "{{.Ports}}"],
+                         capture_output=True, text=True, timeout=30).stdout
+    published = [p.strip() for line in out.splitlines() for p in line.split(",") if "->" in p]
+    assert published, "no published ports found"
+    assert all(p.startswith("127.0.0.1:") for p in published), published
+
+
 def test_timescaledb_has_the_extension():
     out = subprocess.run(
         ["docker", "compose", "exec", "-T", "timescaledb", "psql", "-U", "pulse",
@@ -89,15 +116,27 @@ def test_timescaledb_has_the_extension():
     assert out, "the timescaledb extension is not installed in database pulse"
 
 
-def test_prometheus_scrapes_its_targets():
-    r = json.loads(get("http://localhost:9090/api/v1/targets"))
-    targets = r["data"]["activeTargets"]
-    assert targets and all(t["health"] == "up" for t in targets), targets
+def test_prometheus_scrapes_itself():
+    """Only the prometheus job: REL-03 adds targets for services that may not exist
+    yet, and right after startup nothing has been scraped (health is "unknown")."""
+    health = None
+    for _ in range(15):
+        try:
+            r = json.loads(get(f"{PROMETHEUS}/api/v1/targets"))
+        except OSError as e:          # 503 or refused while Prometheus starts
+            health = f"not answering ({e})"
+        else:
+            own = [t for t in r["data"]["activeTargets"] if t["labels"].get("job") == "prometheus"]
+            health = own[0]["health"] if own else None
+            if health == "up":
+                return
+        time.sleep(2)
+    assert health == "up", f"prometheus job health: {health}"
 
 
 def test_grafana_allows_a_1s_refresh():
     """ADR-0003: the live view refreshes every 1 s; Grafana's default floor is 5 s."""
-    assert json.loads(get("http://localhost:3000/api/health"))["database"] == "ok"
+    assert json.loads(get(f"{GRAFANA}/api/health"))["database"] == "ok"
     out = subprocess.run(["docker", "compose", "exec", "-T", "grafana", "env"],
                          capture_output=True, text=True, timeout=30).stdout
     assert "GF_DASHBOARDS_MIN_REFRESH_INTERVAL=1s" in out

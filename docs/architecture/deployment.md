@@ -42,6 +42,13 @@ The memory limits marked *target* are budgets, not measurements.
 The demo is meant to be the core pipeline only ([L-demo-profile](../decisions/log.md),
 Draft).
 
+## Published ports
+
+Every port in the table above is published on `127.0.0.1` only, so the stack is not
+reachable from the LAN with its default passwords (Grafana `admin/admin`, TimescaleDB
+`pulse/pulse`) or Prometheus's admin API. To open it on purpose, for example for a
+demo from another machine, set `BIND_ADDR=0.0.0.0`.
+
 ## Kafka listeners
 
 - **Inside the network:** `kafka:9092`. All services use this.
@@ -66,12 +73,16 @@ with no change to `docker-compose.yml`:
 | what | put it in | mounted at | picked up |
 |---|---|---|---|
 | Flink jobs (Processing) | `src/processing/` | `/opt/pulse/processing` on `flink-client` | `make flink-run JOB=<job>.py` (path relative to `src/processing/`); `make flink-jobs` lists them |
-| Database schema (STO-01) | `src/storage-serving/timescaledb/init/*.sql` | `/pulse-init` on `timescaledb` | Once, in file-name order, on the first start with an empty volume. After a change: `make clean && make up`. |
+| Database schema (STO-01) | `src/storage-serving/timescaledb/init/*.sql` | `/pulse-init` on `timescaledb` | Once, in file-name order, on the first start with an empty volume. After a change: `make db-reset`, which drops only the database's volume. (`make clean` deletes every volume, Kafka's data included.) |
 | Grafana data sources and dashboards (STO-02) | `src/storage-serving/grafana/provisioning/` (`datasources/`, `dashboards/`) | `/etc/grafana/provisioning` | On every Grafana start |
 | Prometheus scrape targets (REL-03) | `infra/prometheus/prometheus.yml` | `/etc/prometheus/prometheus.yml` | On restart, or `curl -X POST localhost:9090/-/reload` |
 
 The schema runs through `infra/timescaledb/010_pulse_schema.sh`, not by mounting the
-folder over `/docker-entrypoint-initdb.d`. That directory holds the image's own scripts
+folder over `/docker-entrypoint-initdb.d`. Its last step writes `pulse_meta.init_done`,
+and the healthcheck needs that row, so a schema file that fails leaves the database
+**unhealthy** rather than healthy with a partial schema. The healthcheck also connects
+over TCP (`pg_isready -h localhost`), because the temporary server that runs the init
+scripts listens only on the socket. That directory holds the image's own scripts
 that create the `timescaledb` extension and tune memory, and a folder mount would hide
 them.
 
