@@ -1,0 +1,11 @@
+# Prometheus for pipeline health (ADR-0007). Every 5 s, per docs/contracts/metrics.md.
+# Skeleton only: Prometheus scrapes itself. REL-03 adds the connector, validator,
+# DLQ sink, Flink and the Kafka consumer-lag exporter.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
