@@ -39,7 +39,7 @@ stay in arrival order within a connection. Processing relies on this
 |---|---|---|---|---|
 | `source_id` | string | — | no | `emu-1` |
 | `run_id` | string | — | no | The run this line belongs to. See [Runs](#runs). |
-| `connection_id` | string | — | no | One per TCP connection, for example `c-0007` |
+| `connection_id` | string | — | no | One per TCP connection, prefixed with the connector instance so it stays unique across restarts, for example `c-3f9a21bc-0007` |
 | `line_no` | integer | — | no | Position of the line in its connection, from 1 |
 | `ingested_at` | string | UTC | no | When the connector framed the complete line |
 | `origin` | string | — | no | `live`, `spill` or `dlq_replay` |
@@ -54,7 +54,7 @@ A normal line:
 
 ```text
 key:     pulse-dev-003
-headers: source_id=emu-1 run_id=r-20261015-1 connection_id=c-0001 line_no=5821
+headers: source_id=emu-1 run_id=r-20261015-1 connection_id=c-3f9a21bc-0001 line_no=5821
          ingested_at=2026-10-15T18:02:11.204Z origin=live
 value:   {"device_id": "pulse-dev-003", "ts": "2026-10-15T18:02:11.201Z", "seq": 412, "heart_rate_bpm": 130.9, "spo2_pct": 96.6, "steps_cumulative": 14117, "skin_temp_c": 35.9, "battery_pct": 60.3, "activity": "run"}
 ```
@@ -63,7 +63,7 @@ A garbage line (it still carries a device id as text):
 
 ```text
 key:     pulse-dev-002
-headers: source_id=emu-1 run_id=r-20261015-1 connection_id=c-0001 line_no=5822
+headers: source_id=emu-1 run_id=r-20261015-1 connection_id=c-3f9a21bc-0001 line_no=5822
          ingested_at=2026-10-15T18:02:11.209Z origin=live
 value:   NOT-JSON{{{[garbage line from device pulse-dev-002
 ```

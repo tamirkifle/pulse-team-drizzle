@@ -51,7 +51,7 @@ become outcome O5 (connection gap).
 
 ```json
 {"event": "gap", "source_id": "emu-1", "run_id": "r-20261015-1", "logged_at": "2026-10-15T18:05:02.410Z",
- "connection_id": "c-0002", "disconnected_at": "2026-10-15T18:04:58.002Z",
+ "connection_id": "c-3f9a21bc-0002", "disconnected_at": "2026-10-15T18:04:58.002Z",
  "evicted_at": "2026-10-15T18:04:12.880Z", "reconnected_at": "2026-10-15T18:04:59.390Z",
  "outage_s": 46.5, "devices_with_gap": 200, "missing_events": 7012,
  "devices_seq_restarted": 0, "devices_not_seen_again": 0,
