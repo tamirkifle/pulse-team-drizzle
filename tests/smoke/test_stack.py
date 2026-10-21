@@ -27,7 +27,7 @@ def ctl(path):
 def kafka(*args):
     return subprocess.run(
         ["docker", "compose", "exec", "-T", "kafka", *args],
-        capture_output=True, text=True, timeout=60).stdout
+        capture_output=True, text=True, encoding="utf-8", timeout=60).stdout
 
 
 def test_control_api_answers():

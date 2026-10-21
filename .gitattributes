@@ -1,0 +1,3 @@
+# Containers run these files on Linux, so they stay LF on every OS.
+# See windows_env_handover.md.
+* text=auto eol=lf
