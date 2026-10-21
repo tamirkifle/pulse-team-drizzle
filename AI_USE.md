@@ -1,4 +1,31 @@
 # AI Use Log
 
+Every use of an AI tool on this project is recorded here.
+
+## Policy
+
+1. AI tools may draft text, code, tests and diagrams. They may never be the only check on anything.
+2. Before AI-assisted work is merged or submitted, a person must:
+   - **(a)** read every line
+   - **(b)** run it and its tests locally
+   - **(c)** get it reviewed in a PR by someone who did not write it. If it
+     changes a contract, the consuming pod also reviews it.
+   - **(d)** log it below
+3. No number produced by an AI appears in a document unless a committed script reproduces it.
+4. No secrets, credentials or partner-confidential material go into an AI tool.
+5. A person opens and checks every citation an AI suggests before it is used.
+
+## How to log
+
+Write one row per session or per PR.
+
+- **Write the row once,** in the PR it covers, after steps (a) and (b). The PR's approving review is step (c). Don't add "pending" rows or update a row later.
+- **Human verification** says who checked what, and how.
+- **Outcome** is one of: accepted, modified, rejected.
+
 | Date | Member | Tool | Purpose | Human verification | Outcome |
 |---|---|---|---|---|---|
+| 2026-10-15/16 | Tamir Yirga | Claude Code (Claude Opus 5.5) | Consolidate the team's knowledge into `docs/`: requirements, ADRs, the decision log, contracts, benchmarks, the test plan and the task plan | Tamir read and validated the docs. A docs linter checks links, statuses, field names and owners. About 40 numbers were spot-checked against the archived source files. An independent AI review of the branch ran, and its Critical and Important findings were fixed. Each pod's review of its contracts happens under X-02 (contracts v1). | Accepted |
+| 2026-10-16 | Chih-Liang Wang | Claude Code (Opus) | ING-02: rewrite the placeholder connector against the raw-events and ingest-ledger contracts, plus unit tests | Full suite green (91 passed: 85 unit/contract + 6 smoke). Read the headers off `raw-events` with `print.headers=true` and checked each name against `docs/contracts/raw-events.md`; confirmed the first two ledger records and the `connector_stopped` tally; injected 50 mixed corrupt events and confirmed the garbage line keys to its device and reaches Kafka byte-exact. | Accepted (merged in #3). Headers go on Kafka message headers, never in the value, so `schema.json` stays satisfied. |
+| 2026-10-16 | Tamir Yirga | Claude Code (Claude Opus 5.5) | Draft the GitHub Project guide (`docs/plan/github-project.md`) and create the board issues from `docs/plan/tasks.md` | Tamir read and validated the guide and the board on GitHub. The docs linter passes. | Accepted |
+| 2026-10-18 | Tamir Yirga | Claude Code (Claude Opus 5.5) | Board "blocked by" links and saved views; slim `tasks.md` and `milestones.md` to rules, pods and dates | Tamir chose the real blocks, made the views and checked them on the board, and read the doc diffs. The docs linter passes. | Accepted |

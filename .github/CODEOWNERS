@@ -1,0 +1,60 @@
+# Who reviews what. GitHub requests these reviewers automatically on every PR.
+# This file is the only place that maps paths to people. Pod membership follows
+# MVP §8: each pod's owners first, then its backups. Any one of them can approve.
+# Contract files list the producing pod and the consuming pod, so every contract
+# change gets a consumer review (docs/contracts/README.md#change-process).
+# When the same path matches several lines, the last match wins.
+#
+# Handles: @tamirkifle Tamir Yirga · @Leownag Chih-Liang Wang · @daryanigarima Garima Daryani
+#          @Yiting0210 Yiting Chen · @Richa-p44 Richa Sundarbhai Padhariya · @iamaryansingh Aryan Singh
+
+# Default: the Technical Lead
+*                                   @tamirkifle
+
+# Pods
+/src/ingestion/                     @tamirkifle @Leownag @Yiting0210
+/src/processing/                    @daryanigarima @Yiting0210 @tamirkifle @Richa-p44
+/src/storage-serving/               @Richa-p44 @daryanigarima @iamaryansingh
+/src/reliability-devops/            @iamaryansingh @Leownag
+/src/tools/                         @iamaryansingh @Leownag
+/tests/                             @iamaryansingh @Leownag
+/docker-compose.yml                 @iamaryansingh @Leownag
+/Makefile                           @iamaryansingh @Leownag
+/infra/                             @iamaryansingh @Leownag
+/.github/                           @iamaryansingh @tamirkifle
+
+# Vendored partner emulator: never edited, only replaced (emulator/VENDORED.md)
+/emulator/                          @tamirkifle @iamaryansingh
+
+# Architecture and decisions: Technical Lead
+/docs/requirements.md               @tamirkifle
+/docs/architecture/                 @tamirkifle
+/docs/architecture/deployment.md    @iamaryansingh @tamirkifle
+/docs/decisions/                    @tamirkifle
+/docs/meetings/                     @tamirkifle
+/docs/emulator-behaviour.md         @tamirkifle @Leownag
+
+# Contracts: producing pod + consuming pod
+/docs/contracts/                    @tamirkifle
+/docs/contracts/source.md           @tamirkifle @Leownag
+/docs/contracts/raw-events.md       @tamirkifle @Leownag
+/docs/contracts/ingest-ledger.md    @tamirkifle @Leownag @Yiting0210 @daryanigarima
+/docs/contracts/valid-events.md     @tamirkifle @Leownag @daryanigarima @Yiting0210
+/docs/contracts/dlq-events.md       @tamirkifle @Leownag
+/docs/contracts/database.md         @Richa-p44 @daryanigarima @Yiting0210 @tamirkifle
+/docs/contracts/metrics.md          @iamaryansingh @Richa-p44
+/docs/contracts/dashboards.md       @Richa-p44 @iamaryansingh
+
+# Testing and operations: QA Lead
+/docs/runbook.md                    @iamaryansingh @Leownag
+/docs/test-plan.md                  @iamaryansingh
+/docs/benchmarks.md                 @iamaryansingh @tamirkifle
+
+# Planning: Project Manager
+/docs/plan/                         @daryanigarima @tamirkifle
+/docs/risk-register.md              @daryanigarima
+/docs/stretch-goals.md              @daryanigarima
+
+# README and AI log (MVP §8)
+/README.md                          @Richa-p44
+/AI_USE.md                          @Richa-p44
