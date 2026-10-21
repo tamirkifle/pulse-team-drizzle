@@ -1,6 +1,6 @@
 # Contract: raw-events
 
-**Version:** v0 · Proposed starting point (2026-10-15)
+**Version:** v1 · Settled by Chih-Liang Wang (2026-10-20), pending Processing's review
 **Producer:** Ingestion (connector; DLQ replay is a second producer) · **Consumer:** Ingestion (validator)
 **Decided by:** [ADR-0001](../decisions/adr/0001-ingest-boundary.md), [ADR-0005](../decisions/adr/0005-event-log.md), [L-keys](../decisions/log.md) (Draft)
 
@@ -32,6 +32,11 @@ This follows [L-keys](../decisions/log.md), which is still Draft:
 **Ordering.** Kafka keeps order per key within a partition, so lines from one device
 stay in arrival order within a connection. Processing relies on this
 ([ADR-0002](../decisions/adr/0002-correctness-model.md)).
+
+**Partitioner.** The connector uses `confluent-kafka` (librdkafka), default
+`consistent_random`. ING-06's DLQ replay runs from the same shared `pulse-py`
+image and the same client library, so it hashes keys identically — no pinning
+needed. Revisit only if a non-Python producer ever writes to `raw-events`.
 
 ## Headers
 
@@ -86,7 +91,7 @@ value:   {"device_i
 
 ## Runs
 
-v0 rule (Draft). Every `POST /profile` starts a new run, and the run needs its own
+Every `POST /profile` starts a new run, and the run needs its own
 `run_id`, or a new run's seq 1… would collide with the old run's rows.
 
 1. **One command starts a run.** `pulsectl run start --profile soak-200`:
@@ -106,17 +111,23 @@ v0 rule (Draft). Every `POST /profile` starts a new run, and the run needs its o
 5. **Before the first `run_started`,** `run_id` is `warmup`. Those events are outcome
    O6.
 
-## Open questions
+## Settled (was open in v0)
 
-- **The per-device switch rule** (Chih-Liang Wang to confirm). Is `≤ 3` the right
-  bound? Can the `POST /run` call race the first new-run lines?
-- **The silence threshold** before the connector treats a quiet socket as a
-  disconnect: 15 s (boilerplate), 5 s (Gate 1 demo) or 2 s (design notes). It must
-  be longer than one pass at `normal-10` and shorter than the eviction time.
-- **What to do when the producer's local queue is full:** spill to a local file
-  (`origin=spill`), or drop and count (`producer_drops` in the ledger).
-- **The line-size cap:** 64 KB proposed. Beyond it, emit what we have with `oversize`
-  and skip to the next `\n`.
+- **The per-device switch rule.** Confirmed by Chih-Liang Wang: `≤ 3` stands, with
+  no implementation evidence yet to contradict it — ING-09 is where `POST /run`
+  and the switch logic actually get built, and it is the implementer's job to
+  flag it back here if `≤ 3` races the first new-run lines in practice.
+- **The silence threshold**: **15 s**, matching the connector's
+  `SILENCE_TIMEOUT_S` default. Longer than one pass at `normal-10`, shorter than
+  the eviction time.
+- **The producer's local queue full:** drop and count only (`producer_drops` in
+  the ledger). No `origin=spill` path — not building it unless a measured run
+  shows drops that matter.
+- **The line-size cap:** 64 KB, matching the connector's `MAX_LINE`. Beyond it,
+  emit what we have with `oversize` and skip to the next `\n`.
+- **Partitioner pinning** (raised in ING-02's review): resolved above under
+  [Key](#key) — no pin needed while every `raw-events` producer is
+  `confluent-kafka`.
 
 ## Changing this contract
 

@@ -1,6 +1,6 @@
 # Contract: ingest-ledger
 
-**Version:** v0 · Proposed starting point (2026-10-15)
+**Version:** v1 · Settled by Chih-Liang Wang (2026-10-20), pending Processing's review
 **Producer:** Ingestion (connector) · **Consumers:** Processing (reconciliation), Storage & Serving (health view)
 **Decided by:** [ADR-0001](../decisions/adr/0001-ingest-boundary.md), [ADR-0002](../decisions/adr/0002-correctness-model.md)
 
@@ -70,15 +70,19 @@ The `missing` map is cut short here. A real event lists every device that has a 
   - time since the last `stream_connected`
   - `drops_total`, which must stay 0
 
-## Open questions
+## Settled (was open in v0)
 
-- **Event names and fields come from the Gate 1 ingestion demo.** Chih-Liang Wang is
-  to confirm or amend them for the production connector. That demo wrote its
-  timestamp as `ts`; this contract renames it to `logged_at`, because `ts` means
-  event time ([conventions](data-dictionary.md#conventions)).
-- **A crashed connector cannot write `stream_disconnected`.** Proposal: the next
-  `connector_started` closes the open interval, and the interval starts at the last
-  line of that source in `raw-events`.
+- **Event names and fields**, confirmed by Chih-Liang Wang against the current
+  connector: the five event types the connector already emits
+  (`connector_started`, `stream_connected`, `stream_disconnected`,
+  `producer_drops`, `connector_stopped`) keep their names and fields as written
+  above, including `logged_at` in place of the Gate 1 demo's `ts`. The remaining
+  eight (`run_started`, `eviction_detected`, `gap`, `source_stopped`,
+  `source_unreachable`, `source_running`, `stall_started`, `stall_ended`) are
+  confirmed as the target shape for ING-03 and ING-09 to build against.
+- **A crashed connector cannot write `stream_disconnected`.** Accepted: the next
+  `connector_started` closes the open interval, and the interval starts at the
+  last line of that source in `raw-events`. ING-03 implements this.
 
 ## Changing this contract
 
