@@ -81,6 +81,8 @@ def test_connector_lifecycle_is_in_the_ledger():
     """A seq gap can only be blamed correctly if our own downtime is recorded."""
     out = kafka("/opt/kafka/bin/kafka-console-consumer.sh",
                 "--bootstrap-server", "localhost:9092", "--topic", "ingest-ledger",
-                "--from-beginning", "--max-messages", "2", "--timeout-ms", "15000")
+                # the topic outlives a restart, so the first records on it may be
+                # the tail of an earlier connector's life, not this one's start
+                "--from-beginning", "--max-messages", "20", "--timeout-ms", "15000")
     events = {json.loads(l)["event"] for l in out.strip().splitlines() if l.startswith("{")}
     assert "stream_connected" in events
