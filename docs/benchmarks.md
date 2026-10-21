@@ -12,8 +12,14 @@ The scripts are kept by the Technical Lead, not committed. This is a temporary e
 folders (`pulse-decisions/`, `pulse-project/`). All tests talk only to the emulator's
 documented interface (TCP 9000, HTTP 9001). None reads or imports `emulator.py`.
 
-A row is `superseded by Tnn` only when a later row measures the same quantity on the
+A row is `superseded by <id>` only when a later row measures the same quantity on the
 same kind of machine. Otherwise it stays `historical`.
+
+**IDs for new rows.** A new test row takes the ID of the task it measures plus a short
+name, for example `PRC-06-lat` or `REL-02-mem`. A new machine takes its owner's first
+name, for example `M-yiting`, with `-2` for a second machine. Two PRs then never pick
+the same ID, so nothing is renumbered at merge. Rows and machines that already have a
+number keep it.
 
 ## Machines
 
