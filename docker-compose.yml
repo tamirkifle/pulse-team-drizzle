@@ -101,14 +101,14 @@ services:
     restart: "no"
 
   # ------------------------------------------------------------- ingestion
-  # Placeholder so the Ingestion pod has somewhere to build. Reads the TCP
-  # stream and produces raw lines to raw-events. Does no parsing on purpose:
-  # a thin reader cannot fall behind and be silently evicted.
+  # Reads the TCP stream and produces raw lines to raw-events. Does no parsing
+  # on purpose: a thin reader cannot fall behind and be silently evicted.
+  # Runs from the shared pulse-py image (ADR-0004, ING-08) - see Dockerfile.
   connector:
     build:
       context: ./src/ingestion
       dockerfile: Dockerfile
-    image: pulse-connector:dev
+    image: pulse-py:dev
     container_name: pulse-connector
     depends_on:
       emulator: { condition: service_healthy }

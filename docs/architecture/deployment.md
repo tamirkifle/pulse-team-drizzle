@@ -16,17 +16,17 @@ The Compose project is named `pulse`. All services share one bridge network,
 | `emulator` | `pulse-emulator:v1` (built from the vendored `emulator/`) | default | 9000:9000 (data), 9001:9001 (control) | — | 256 MB | `GET /status` | exists |
 | `kafka` | `apache/kafka:3.9.0` (KRaft) | default | 9092:9092 today; 29092 for host clients (pending) | — | 1 GB (heap 512 MB) | `kafka-broker-api-versions.sh` | exists |
 | `topics` | `apache/kafka:3.9.0` (one-shot) | default | — | kafka healthy | 256 MB | runs once, then exits | exists |
-| `connector` | `pulse-connector:dev` (to become `pulse-py`) | default | — | emulator healthy, topics done | 256 MB, 1 CPU | not yet | exists (placeholder) |
+| `connector` | `pulse-py:dev` | default | — | emulator healthy, topics done | 256 MB, 1 CPU | not yet | exists |
 | `console` | `pulse-console:dev` | `tools` | 8080:8080 | emulator healthy | 256 MB | — | exists |
-| `validator` | `pulse-py` | default | — | kafka healthy, topics done | 256 MB (target) | `/metrics` answers | planned |
-| `dlq-sink` | `pulse-py` | default | — | kafka, timescaledb healthy | 256 MB (target) | `/metrics` answers | planned |
+| `validator` | `pulse-py:dev` | default | — | kafka healthy, topics done | 256 MB (target) | `/metrics` answers | planned |
+| `dlq-sink` | `pulse-py:dev` | default | — | kafka, timescaledb healthy | 256 MB (target) | `/metrics` answers | planned |
 | `flink-jobmanager` | Flink (version to pin) | default | 8082:8081 (Flink UI, proposed) | kafka healthy | 512 MB (target) | REST `/overview` | planned |
 | `flink-taskmanager` | Flink (same image) | default | — | flink-jobmanager | 1 GB (target) | — | planned |
 | `timescaledb` | `timescale/timescaledb` (version to pin) | default | 5432:5432 | — | 512 MB (target) | `pg_isready` | planned |
 | `prometheus` | `prom/prometheus` (version to pin) | default | 9090:9090 | — | 256 MB (target) | `/-/ready` | planned |
 | `grafana` | `grafana/grafana` (version to pin) | default | 3000:3000 | timescaledb, prometheus | 256 MB (target) | `/api/health` | planned |
 | `spark` | Spark (version to pin) | `comparison` | 4040:4040 (UI) | kafka healthy | 2 GB (target) | — | planned |
-| `pulsectl` | `pulse-py` (one-shot CLI) | `tools` | — | kafka, timescaledb | 128 MB (target) | — | planned |
+| `pulsectl` | `pulse-py:dev` (one-shot CLI) | `tools` | — | kafka, timescaledb | 128 MB (target) | — | planned |
 
 The memory limits marked *target* are budgets, not measurements.
 
@@ -53,10 +53,10 @@ Draft).
 ## The shared Python image
 
 All Python services (connector, validator, DLQ sink, replay, reconciliation,
-`pulsectl`) are planned to share one image, `pulse-py`
+`pulsectl`) share one image, `pulse-py:dev`
 ([ADR-0004](../decisions/adr/0004-ingestion-stack.md), Draft). Each service is a
-different command in that image. Today the connector still builds its own
-placeholder image.
+different `command:` in that image (`src/ingestion/Dockerfile`), built once and
+reused rather than rebuilt per service.
 
 ## Resources
 
