@@ -46,14 +46,23 @@ def test_all_four_topics_exist():
     assert TOPICS <= set(out.split())
 
 
+def total(topic):
+    out = kafka("/opt/kafka/bin/kafka-get-offsets.sh",
+                "--bootstrap-server", "localhost:9092", "--topic", topic)
+    return sum(int(l.rsplit(":", 1)[1]) for l in out.strip().splitlines() if ":" in l)
+
+
 def test_raw_events_is_receiving():
-    def total():
-        out = kafka("/opt/kafka/bin/kafka-get-offsets.sh",
-                    "--bootstrap-server", "localhost:9092", "--topic", "raw-events")
-        return sum(int(l.rsplit(":", 1)[1]) for l in out.strip().splitlines() if ":" in l)
-    before = total()
+    before = total("raw-events")
     time.sleep(5)
-    assert total() > before, "no new messages in raw-events - is the connector up?"
+    assert total("raw-events") > before, "no new messages in raw-events - is the connector up?"
+
+
+def test_valid_events_is_receiving():
+    """The validator is the only consumer in the stack: if it stops, this stops."""
+    before = total("valid-events")
+    time.sleep(5)
+    assert total("valid-events") > before, "no new messages in valid-events - is the validator up?"
 
 
 def test_a_real_message_off_the_wire_satisfies_the_contract():

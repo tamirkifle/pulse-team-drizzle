@@ -125,6 +125,33 @@ services:
     cpus: 1.0
     restart: unless-stopped
 
+  # Reads raw-events, applies emulator/schema.json, and splits it into
+  # valid-events and dlq-events. Same image as connector (ADR-0004, ING-08).
+  validator:
+    build:
+      context: ./src/ingestion
+      dockerfile: Dockerfile
+    image: pulse-py:dev
+    container_name: pulse-validator
+    command: ["python", "-u", "validator.py"]
+    depends_on:
+      kafka:  { condition: service_healthy }
+      topics: { condition: service_completed_successfully }
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      RAW_TOPIC: raw-events
+      VALID_TOPIC: valid-events
+      DLQ_TOPIC: dlq-events
+      GROUP_ID: pulse-validator
+      SCHEMA_PATH: /app/schema.json
+    volumes:
+      # vendored and read-only: baking it into the image would make
+      # contract_version name a schema nobody can see
+      - ./emulator/schema.json:/app/schema.json:ro
+    networks: [pulse]
+    mem_limit: 256m
+    restart: unless-stopped
+
   # ------------------------------------------------------------------ tools
   # Operator harness, NOT part of the delivered pipeline. It is a second
   # direct reader of port 9000, which costs throughput (measured: -1 % at
