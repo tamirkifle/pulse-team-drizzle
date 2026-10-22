@@ -139,11 +139,12 @@ The 1-minute history behind the one history question.
 - **Writer:** a TimescaleDB continuous aggregate over `telemetry`, with real-time
   aggregation on (`materialized_only = false`), so minutes not yet refreshed are
   computed from `telemetry` and the panel never lags.
-- **Refresh:** every minute, looking back 10 minutes, so late events and quick
-  replays land in their minute. At run end, the run-end job runs one full refresh
-  over the run's range (`CALL refresh_continuous_aggregate(...)`) for anything later.
-  The look-back stays far below `telemetry`'s 7-day retention, so a refresh never
-  wipes history. The policy is confirmed with Processing in PRC-08 (#44).
+- **Refresh:** every minute, looking back 1 day, so late events and DLQ replays,
+  which can come long after their minute ([ADR-0009](../decisions/adr/0009-dlq-replay-path.md)),
+  land in their minute. For anything older, the run-end job can run one full
+  refresh over the run's range (`CALL refresh_continuous_aggregate(...)`). The
+  1-day look-back stays well below `telemetry`'s 7-day retention, so a refresh never
+  wipes history. Agreed on Oct 19 (#44).
 - **Reader:** Grafana (the history panel).
 - **Retention:** 90 days.
 
@@ -156,7 +157,7 @@ The 1-minute history behind the one history question.
 | `avg_heart_rate_bpm` | double precision | no | |
 | `min_heart_rate_bpm` | double precision | no | |
 | `max_heart_rate_bpm` | double precision | no | |
-| `samples` | bigint | no | `count(*)` |
+| `samples` | integer | no | `count(*)::integer` |
 
 ## `reconciliation`
 
