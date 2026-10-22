@@ -17,35 +17,34 @@ See the correctness model in [ADR-0002](../../docs/decisions/adr/0002-correctnes
 | `job/print_valid_events.py` | PRC-01 PyFlink job: reads `valid-events`, parses each value, prints it |
 | `job/valid_event.py` | The `valid-events` value as a dataclass. Pure Python, unit-tested in `tests/unit/test_valid_event.py` |
 | `tools/produce_example.py` | Sends the contract example to `valid-events`, until the validator (ING-04) produces real ones |
-| `flink/Dockerfile` | Temporary: a copy of REL-02's `infra/flink/Dockerfile` (#49) |
-| `docker-compose.flink.yml` | Temporary: REL-02's Flink services and `flink-client` (#49), as an overlay on the team compose file |
 
 ## PRC-01: run the spike
 
-Once REL-02 (#49) is merged, from the repo root:
+From the repo root:
 
 ```bash
 make up
 make flink-run JOB=job/print_valid_events.py
 ```
 
-Until then, Flink runs as an overlay on the team Kafka. The overlay copies #49's
-services, so these are the same commands `make` runs:
+The job ships `valid_event.py` to the TaskManager itself (`add_python_file`), so no
+`-pyfs` is needed.
+
+Without `make` (for example Git Bash on Windows), run what those two targets run.
+`MSYS_NO_PATHCONV=1` stops Git Bash from rewriting `/opt/...` into a Windows path:
 
 ```bash
-F="-f docker-compose.yml -f src/processing/docker-compose.flink.yml"
-docker compose $F up -d --build kafka topics flink-jobmanager flink-taskmanager
-docker compose $F run --rm flink-client run -m flink-jobmanager:8081 -d \
+docker compose up -d --build
+MSYS_NO_PATHCONV=1 docker compose run --rm flink-client run -m flink-jobmanager:8081 -d \
   -py /opt/pulse/processing/job/print_valid_events.py
 ```
-
-The job ships `valid_event.py` to the TaskManager itself (`add_python_file`), so no
-`-pyfs` is needed. The first build takes a few minutes (it installs PyFlink).
 
 On Windows, if `topics` fails with `set: pipefail: invalid option name`, Git checked
 out `infra/kafka/create-topics.sh` with CRLF line endings (`core.autocrlf=true`).
 Re-check it out with LF:
 `rm infra/kafka/create-topics.sh && git -c core.autocrlf=false checkout -- infra/kafka/create-topics.sh`.
+If Grafana cannot bind port 3000 (`An attempt was made to access a socket in a way
+forbidden`), Windows has reserved that port; set `GRAFANA_PORT`, for example to 3300.
 
 Then send the contract example. From the host, with `confluent-kafka` installed:
 
@@ -63,12 +62,13 @@ docker run --rm --network pulse_pulse -v "$PWD:/repo" python:3.12-slim sh -c \
 `print()` writes to the **TaskManager's** stdout, not to the terminal that submitted the job:
 
 ```bash
-docker compose $F logs flink-taskmanager | grep PARSED     # after #49: docker compose logs ...
+docker compose logs flink-taskmanager | grep PARSED
 # PARSED ValidEvent(device_id='pulse-dev-003', ts='2026-10-15T18:02:11.201Z', seq=412, ...)
 ```
 
 - Flink UI: http://localhost:8082 (8081 stays free, see [deployment](../../docs/architecture/deployment.md))
-- Stop: `docker compose $F down`
+- Jobs on the cluster: `make flink-jobs`
+- Stop: `make down`
 
 A value whose field set differs from the contract prints as `UNPARSED (...)`, and the
 job keeps running.
@@ -85,5 +85,3 @@ task ... is not being executed"). That is the task still starting its Python wor
 
 `docker logs` keeps a container's output across restarts, so after a Docker restart
 the earlier lines are still there; `docker compose logs -t` shows when each was printed.
-
-**After #49 is merged:** delete `docker-compose.flink.yml` and `flink/`.
