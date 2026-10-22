@@ -2,16 +2,19 @@
 End-to-end checks against a running stack. Start it with `make up`.
 Skipped automatically when the stack is not up, so CI stays green without Docker.
 """
-import json, pathlib, socket, subprocess, sys, time
+import json, os, pathlib, socket, subprocess, sys, time
 import pytest
 from jsonschema import Draft7Validator
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from conftest import schema, port_open
 
+CONTROL_PORT = int(os.getenv("EMULATOR_CONTROL_PORT", "9001"))
+DATA_PORT = int(os.getenv("EMULATOR_DATA_PORT", "9000"))
+
 pytestmark = [
     pytest.mark.smoke,
-    pytest.mark.skipif(not port_open("localhost", 9001),
+    pytest.mark.skipif(not port_open("localhost", CONTROL_PORT),
                        reason="stack is not running - `make up` first"),
 ]
 import urllib.request
@@ -20,7 +23,7 @@ TOPICS = {"raw-events", "ingest-ledger", "valid-events", "dlq-events"}
 
 
 def ctl(path):
-    with urllib.request.urlopen(f"http://localhost:9001{path}", timeout=5) as r:
+    with urllib.request.urlopen(f"http://localhost:{CONTROL_PORT}{path}", timeout=5) as r:
         return json.load(r)
 
 
@@ -37,7 +40,7 @@ def test_control_api_answers():
 
 
 def test_data_port_is_accepting_connections():
-    assert port_open("localhost", 9000)
+    assert port_open("localhost", DATA_PORT)
 
 
 def test_all_four_topics_exist():

@@ -1,0 +1,1 @@
+{"a": "flink-4", "b": "spark-4", "windows_a": 2200, "windows_b": 2200, "common_inner": 1800, "only_in_a": 0, "only_in_b": 0, "mismatch_by_field": {"received": 0, "late": 0, "missing": 0, "avg_hr": 0, "min_hr": 0, "max_hr": 0, "steps": 0}, "inner_totals_a": {"received": 97875, "late": 340, "missing": 2000}}
