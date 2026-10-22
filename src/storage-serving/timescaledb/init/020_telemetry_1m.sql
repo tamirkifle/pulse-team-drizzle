@@ -13,18 +13,19 @@ SELECT time_bucket(INTERVAL '1 minute', ts) AS bucket,
        avg(heart_rate_bpm) AS avg_heart_rate_bpm,
        min(heart_rate_bpm) AS min_heart_rate_bpm,
        max(heart_rate_bpm) AS max_heart_rate_bpm,
-       count(*)            AS samples           -- bigint (contract v0 says integer; see PR)
+       count(*)::integer   AS samples
 FROM telemetry
 GROUP BY bucket, run_id, device_id, activity
 WITH NO DATA;
 
--- Refresh every minute. Each refresh looks back 10 minutes, so late events and
--- quick replays land in the right minute (PRC-08 suggestion, to confirm with Processing).
--- For anything later, the run-end job runs one full refresh over the run's range:
+-- Refresh every minute. Each refresh looks back 1 day, so late events and DLQ
+-- replays, which can come long after their minute (ADR-0009), land in the right
+-- minute (agreed Oct 19, #44). For anything older, the run-end job can run one full
+-- refresh over the run's range:
 --   CALL refresh_continuous_aggregate('telemetry_1m', <run start>, <run end>);
 -- The look-back must stay well under telemetry's 7-day retention, or a refresh
 -- over dropped raw data would wipe history rows.
 SELECT add_continuous_aggregate_policy('telemetry_1m',
-    start_offset      => INTERVAL '10 minutes',
+    start_offset      => INTERVAL '1 day',
     end_offset        => INTERVAL '1 minute',
     schedule_interval => INTERVAL '1 minute');
