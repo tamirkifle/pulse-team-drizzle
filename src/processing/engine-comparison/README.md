@@ -1,6 +1,6 @@
 # Engine comparison: Flink vs Spark Structured Streaming (PRC-06 spike)
 
-**Purpose:** run the same narrow slice on both engines and choose the primary engine on evidence ([ADR-0006](../../../docs/decisions/adr/0006-stream-processing-stack.md), M6). Tracker task PRC-06. Results: [RESULTS.md](RESULTS.md); benchmark rows T42–T43 in [docs/benchmarks.md](../../../docs/benchmarks.md).
+**Purpose:** run the same narrow slice on both engines and choose the primary engine on evidence ([ADR-0006](../../../docs/decisions/adr/0006-stream-processing-stack.md), M6). Tracker task PRC-06. Results: [RESULTS.md](RESULTS.md); benchmark rows PRC-06-lat and PRC-06-tput in [docs/benchmarks.md](../../../docs/benchmarks.md).
 
 > **Spike, not the final PRC-06 run.** This is a standalone harness with its own Kafka, run before the pipeline exists. It does not read `valid-events` yet. PRC-06 re-runs the same slice on `valid-events` via the `comparison` Compose profile (REL-05).
 

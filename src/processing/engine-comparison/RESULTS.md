@@ -1,6 +1,6 @@
 # Flink vs Spark: per-device 1-minute slice
 
-**Machine M5, 2026-10-20. Benchmark rows [T42–T43](../../../docs/benchmarks.md#tests).** Spike before the pipeline exists; see [README.md](README.md). Flink 1.20.0 with checkpoints every 10 s (default exactly-once barrier alignment, as in the pipeline) and an at-least-once sink; Spark 3.5.3 with its checkpoint location written every micro-batch. So both engines do durability work.
+**Machine M-yiting, 2026-10-20. Benchmark rows [PRC-06-lat and PRC-06-tput](../../../docs/benchmarks.md#tests).** Spike before the pipeline exists; see [README.md](README.md). Flink 1.20.0 with checkpoints every 10 s (default exactly-once barrier alignment, as in the pipeline) and an at-least-once sink; Spark 3.5.3 with its checkpoint location written every micro-batch. So both engines do durability work.
 
 The first run (Oct 16: Flink 1.18, **no** Flink checkpoints, sink without delivery guarantee; 4 latency runs including Yiting's verification run 4) is kept in [`results/2026-10-16_flink1.18_no-checkpoint/`](results/2026-10-16_flink1.18_no-checkpoint/). Review pointed out that it let Flink skip the durability work Spark was doing, so the tables below are the Oct 20 re-run only.
 
