@@ -1,0 +1,4 @@
+data/
+jars/
+flink/run.sql
+results/windows_*.json
