@@ -1,0 +1,60 @@
+-- Flink slice: per-device per-minute aggregation for the historical question (PRC-08),
+-- event time, 10 s lateness bound. __IN__ / __OUT__ / __GROUP__ are replaced by run_all.sh.
+-- Checkpoints every 10 s (default exactly-once barrier alignment, as in the pipeline) with an
+-- at-least-once sink, as the pipeline needs for restart recovery (F2);
+-- Spark writes its offsets and state on every micro-batch, so both engines do durability work.
+SET 'execution.runtime-mode' = 'streaming';
+SET 'execution.checkpointing.interval' = '10s';
+SET 'parallelism.default' = '2';
+SET 'table.local-time-zone' = 'UTC';
+SET 'pipeline.name' = 'pulse-1m-__IN__';
+
+CREATE TABLE src (
+  device_id        STRING,
+  seq              BIGINT,
+  heart_rate_bpm   DOUBLE,
+  steps_cumulative BIGINT,
+  ts_ms            BIGINT,
+  kts TIMESTAMP_LTZ(3) METADATA FROM 'timestamp',          -- when the event reached Kafka
+  et AS TO_TIMESTAMP_LTZ(ts_ms, 3),
+  WATERMARK FOR et AS et - INTERVAL '10' SECOND
+) WITH (
+  'connector' = 'kafka',
+  'topic' = '__IN__',
+  'properties.bootstrap.servers' = 'kafka:9092',
+  'properties.group.id' = '__GROUP__',
+  'scan.startup.mode' = 'earliest-offset',
+  'format' = 'json',
+  'json.ignore-parse-errors' = 'true'
+);
+
+CREATE TABLE sink (
+  device_id  STRING,
+  window_end STRING,
+  received   BIGINT,
+  late       INT,
+  missing    BIGINT,
+  avg_hr     DOUBLE,
+  min_hr     DOUBLE,
+  max_hr     DOUBLE,
+  steps      BIGINT
+) WITH (
+  'connector' = 'kafka',
+  'topic' = '__OUT__',
+  'properties.bootstrap.servers' = 'kafka:9092',
+  'sink.delivery-guarantee' = 'at-least-once',
+  'format' = 'json'
+);
+
+INSERT INTO sink
+SELECT device_id,
+       DATE_FORMAT(CAST(window_end AS TIMESTAMP(3)), 'yyyy-MM-dd HH:mm:ss.SSS'),
+       COUNT(*),
+       SUM(CASE WHEN kts > et + INTERVAL '2' SECOND THEN 1 ELSE 0 END),
+       MAX(seq) - MIN(seq) + 1 - COUNT(*),
+       AVG(heart_rate_bpm),
+       MIN(heart_rate_bpm),
+       MAX(heart_rate_bpm),
+       MAX(steps_cumulative) - MIN(steps_cumulative)
+FROM TABLE(TUMBLE(TABLE src, DESCRIPTOR(et), INTERVAL '1' MINUTE))
+GROUP BY device_id, window_start, window_end;
