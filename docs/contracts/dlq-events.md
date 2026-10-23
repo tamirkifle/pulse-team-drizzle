@@ -1,7 +1,7 @@
 # Contract: dlq-events
 
 **Version:** v0 · Proposed starting point (2026-10-15)
-**Producer:** Ingestion (validator) · **Consumers:** Ingestion (DLQ sink into the `dlq_events` table; replay)
+**Producer:** Ingestion (validator) · **Consumers:** Ingestion (ingest sink into the `dlq_events` table; replay)
 **Decided by:** [ADR-0001](../decisions/adr/0001-ingest-boundary.md), [ADR-0009](../decisions/adr/0009-dlq-replay-path.md) (Draft), [L-failures](../decisions/log.md)
 
 Every line that failed validation, with the reason. Nothing is dropped silently.
@@ -102,5 +102,5 @@ A schema-change line:
 
 ## Changing this contract
 
-Follow the [change process](README.md#change-process). The DLQ sink and replay owners
+Follow the [change process](README.md#change-process). The ingest sink and replay owners
 review.
