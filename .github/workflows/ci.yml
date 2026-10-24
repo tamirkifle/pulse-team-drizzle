@@ -30,3 +30,27 @@ jobs:
       - name: Emulator checksums
         working-directory: emulator
         run: sha256sum -c CHECKSUMS.sha256
+
+  # The PyFlink jobs in src/processing/job/ run on Python 3.10 inside pulse-flink:1.20.0,
+  # because PyFlink 1.20 has no 3.12 wheel (REL-09). Their tests run on 3.10 too, so a
+  # feature newer than 3.10 in a Flink job fails here instead of inside the container.
+  # Add new processing test files to the pytest line below.
+  processing-py310:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      # Same Python as the Flink image (Ubuntu's python3 in flink:1.20.0-java17)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+
+      # src/ingestion/requirements.txt too: the tests load src/processing/tools/produce_example.py,
+      # which imports confluent_kafka
+      - name: Install test dependencies
+        run: pip install -r tests/requirements.txt -r src/ingestion/requirements.txt
+
+      - name: Processing tests on 3.10
+        run: python -m pytest tests/unit/test_valid_event.py
