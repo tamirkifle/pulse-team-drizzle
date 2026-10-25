@@ -45,7 +45,7 @@ Language for the connector: Python (MVP §3). No other option was considered.
   the schema it checks the range bounds that `schema.json` defines, and the event
   identity.
 - **Image:** both services run from one shared `pulse-py` image. Any other Python
-  service uses it too (DLQ sink, replay, reconciliation).
+  service uses it too (ingest sink, replay, reconciliation).
 
 ## Consequences
 
