@@ -67,6 +67,27 @@ expected result by construction. [`check.py`](check.py) compares a job's output 
   gaps of silent keys. Spark is also slower on this input, ≈ 5 min against ≈ 50 s. That is
   40 micro-batches of a few events each, so it is not a throughput number: PRC-06 measures that.
 
+## Spike code, not a library
+
+Everything in this folder is evidence for the Plan B decision. Pipeline code must not import
+it: the folder is not a Python package (the jobs and the tests load `adr0002.py` by path), and
+nothing here is maintained after the decision.
+
+- **The production rule belongs to PRC-02**, as a module in [`../job/`](../job/), next to
+  `valid_event.py`, with its own tests. `adr0002.py` is a reference for it: the rule as tested
+  here, and the traps under "What was hard".
+- **Mapping to the database is PRC-02's sink, not the rule.** The rows here (`event`, `gap`,
+  `gap_fill`) describe what happened. Writing them to the
+  [database contract](../../../docs/contracts/database.md)'s `telemetry` and `quality_events`
+  means: the `kind` values `late`, `duplicate`, `gap_pending`, `gap_closed`; no second
+  telemetry row for a duplicate; and leaving `is_late` out of the upsert's `DO UPDATE SET`, so
+  the first arrival's flag stands. Two choices the contract leaves open, to settle with
+  Storage & Serving:
+  - a gap of several seqs: one `gap_pending` row per missing seq, or one row per gap plus a
+    `last_missing_seq` column (the table has one `seq`, "the first missing seq");
+  - `detected_at`, which is part of the key: event time makes a replay after a restart write the
+    same key, so the upsert catches it; wall-clock time would add a second row.
+
 ## Not covered
 
 - Input from files, not Kafka. No database writes. One machine.
