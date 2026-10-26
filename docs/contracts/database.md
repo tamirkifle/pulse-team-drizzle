@@ -1,7 +1,7 @@
 # Contract: database
 
 **Version:** v1 · 2026-10-21 (open questions settled, see [Decisions](#decisions-v1) and [L-db-v1](../decisions/log.md))
-**Producers:** Processing (Flink: `telemetry`, `device_state`, `quality_events`; reconciliation job: `reconciliation`, `control_record`), Ingestion (DLQ sink: `dlq_events`, `ingest_ledger`) · **Consumers:** Storage & Serving (Grafana), Processing (reconciliation)
+**Producers:** Processing (Flink: `telemetry`, `device_state`, `quality_events`; reconciliation job: `reconciliation`, `control_record`), Ingestion (ingest sink: `dlq_events`, `ingest_ledger`) · **Consumers:** Storage & Serving (Grafana), Processing (reconciliation)
 **Decided by:** [ADR-0002](../decisions/adr/0002-correctness-model.md), [ADR-0003](../decisions/adr/0003-storage-and-freshness.md), [L-dashboard](../decisions/log.md)
 
 There is one TimescaleDB with eight tables. Storage & Serving owns the schema and may
@@ -102,7 +102,7 @@ Data-quality observations from Flink.
 
 Every rejected line, so it can be inspected in SQL.
 
-- **Writer:** the DLQ sink.
+- **Writer:** the ingest sink.
 - **Updater:** replay sets `replayed_at`.
 - **Readers:** the health view, reconciliation and replay.
 - **Primary key:** `dlq_id`.
@@ -182,7 +182,7 @@ One outcome for every expected seq of a run ([ADR-0002](../decisions/adr/0002-co
 A copy of the `ingest-ledger` topic, kept so the health view and reconciliation can
 query it in SQL.
 
-- **Writer:** the DLQ sink service, which also consumes `ingest-ledger`.
+- **Writer:** the ingest sink, which also writes `dlq_events`.
 - **Readers:** the health view and reconciliation.
 - **Key:** `(source_id, logged_at, event)`.
 - **Hypertable** on `logged_at`, with 1-day chunks, so the retention policy applies.
@@ -268,5 +268,5 @@ The four v0 open questions, settled on 2026-10-21 ([L-db-v1](../decisions/log.md
 ## Changing this contract
 
 Follow the [change process](README.md#change-process). Storage & Serving owns the
-shapes. A change to a column that Flink or the DLQ sink writes needs a review from
+shapes. A change to a column that Flink or the ingest sink writes needs a review from
 that pod.
