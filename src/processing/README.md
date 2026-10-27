@@ -17,6 +17,7 @@ See the correctness model in [ADR-0002](../../docs/decisions/adr/0002-correctnes
 | `job/print_valid_events.py` | PRC-01 PyFlink job: reads `valid-events`, parses each value, prints it |
 | `job/valid_event.py` | The `valid-events` value as a dataclass. Pure Python, unit-tested in `tests/unit/test_valid_event.py` |
 | `tools/produce_example.py` | Sends the contract example to `valid-events`, until the validator (ING-04) produces real ones |
+| `plan-b-readiness/` | PRC-09: the ADR-0002 late and gap rules on Spark and on PyFlink, for the Plan B decision. Results in its README |
 
 ## PRC-01: run the spike
 
