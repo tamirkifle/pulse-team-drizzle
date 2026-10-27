@@ -22,7 +22,7 @@ Design rules, in the order they constrain the code:
      therefore re-validates, it never loses a line.
 
 Not here, and why: the alias map (replay only - ING-06), /metrics (ING-07) and
-the DLQ sink into Postgres (ING-05). See README.md.
+the ingest sink into Postgres (ING-05). See README.md.
 """
 import base64, hashlib, json, os, pathlib, signal, sys, threading, time
 

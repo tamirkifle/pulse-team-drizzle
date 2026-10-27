@@ -1,5 +1,5 @@
 # Shared by every service in the pulse-py image (ADR-0004): connector, validator,
-# and later the DLQ sink, replay and pulsectl.
+# and later the ingest sink, replay and pulsectl.
 #
 # C-backed client. Chosen over kafka-python for two reasons:
 #   1. kafka-python 2.0.2 is broken on Python 3.12 (kafka.vendor.six.moves)

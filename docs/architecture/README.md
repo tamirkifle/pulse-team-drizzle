@@ -15,7 +15,7 @@ flowchart LR
   VAL["<b>Validator</b><br/>schema · type · range"]
   FLINK["<b>Flink</b><br/>event time · late flag · dedup"]
   SPARK["<b>Spark</b><br/>comparison only"]
-  SINK["<b>DLQ Sink</b>"]
+  SINK["<b>Ingest Sink</b><br/>dlq-events + ingest-ledger → tables"]
   DB[("<b>TimescaleDB</b>")]
   GRAF["<b>Grafana</b><br/>analyst + ops views"]
   PROM["<b>Prometheus</b><br/>scrapes /metrics"]
@@ -41,6 +41,7 @@ flowchart LR
   PROM -.-> GRAF
   DLQ -.-> REPLAY -. "re-publish" .-> RAW
   DB -.-> RECON
+  LEDGER --> SINK
 
   classDef source  fill:#64748b22,stroke:#64748b,stroke-width:2px
   classDef ingest  fill:#3b82f622,stroke:#3b82f6,stroke-width:2px
@@ -96,7 +97,8 @@ or industry standard is not a sufficient reason to include it.
 | Kafka `ingest-ledger` | Records our own connects and disconnects, so a `seq` gap can be blamed on us or on the source | M1 |
 | Validator | Checks fields, types and ranges against `schema.json` before anything downstream sees them | M2 |
 | Kafka `valid-events` | A clean stream, so processing never has to defend against malformed input | M2 |
-| Kafka `dlq-events` + DLQ Sink | Bad events are kept with a reason, counted and inspectable in SQL, never silently dropped | M2 |
+| Kafka `dlq-events` | Bad events are kept with a reason and counted, never silently dropped | M2 |
+| Ingest Sink | Copies `dlq-events` and `ingest-ledger` into TimescaleDB, so bad events and our own outages can be inspected in SQL | M1, M2 |
 | Flink | Event time, late flag within the 10 s bound, dedup, checkpointed state for recovery | M1, M3, M4 |
 | Spark | Runs the same rule on the same input, for the comparison only | Engine comparison |
 | TimescaleDB | Readings, latest state per device, DLQ rows and 1-min history in one database | M3, history |

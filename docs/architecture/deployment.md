@@ -19,7 +19,7 @@ The Compose project is named `pulse`. All services share one bridge network,
 | `connector` | `pulse-py:dev` | default | — | emulator healthy, topics done | 256 MB, 1 CPU | not yet | exists (ING-02, ING-08) |
 | `console` | `pulse-console:dev` | `tools` | 8080:8080 | emulator healthy | 256 MB | — | exists |
 | `validator` | `pulse-py:dev` (same image as the connector) | default | — | kafka healthy, topics done | 256 MB | not yet (`/metrics` is ING-07) | exists (ING-04) |
-| `dlq-sink` | `pulse-py:dev` | default | — | kafka, timescaledb healthy | 256 MB (target) | `/metrics` answers | planned |
+| `ingest-sink` | `pulse-py:dev` | default | — | kafka, timescaledb healthy | 256 MB (target) | `/metrics` answers | planned |
 | `flink-jobmanager` | `pulse-flink:1.20.0` (built from `infra/flink/`: `flink:1.20.0-java17` + PyFlink + Kafka connector 3.3.0-1.20) | default | 8082:8081 (Flink UI) | kafka healthy | 896 MB (Flink `process.size` 512 MB) | REST `/overview` | exists (REL-02) |
 | `flink-taskmanager` | `pulse-flink:1.20.0` (same image), 2 slots | default | — | flink-jobmanager healthy | 1.25 GB (Flink `process.size` 1 GB) | registered with the JobManager | exists (REL-02) |
 | `flink-client` | `pulse-flink:1.20.0` (one-shot `flink` CLI) | `tools` | — | flink-jobmanager healthy | 512 MB | runs once, then exits | exists (REL-02) |
@@ -35,7 +35,7 @@ The memory limits marked *target* are budgets, not measurements.
 
 | profile | services | when |
 |---|---|---|
-| default (no profile) | emulator, kafka, topics, connector, validator, dlq-sink, Flink, TimescaleDB, Prometheus, Grafana | `make up`: the core pipeline |
+| default (no profile) | emulator, kafka, topics, connector, validator, ingest-sink, Flink, TimescaleDB, Prometheus, Grafana | `make up`: the core pipeline |
 | `tools` | console, pulsectl, flink-client | Operator tools. The console is a second direct reader of the emulator, so never run it during a measured run. |
 | `comparison` | spark | Only for the engine comparison ([L-comparison](../decisions/log.md)) |
 
@@ -59,7 +59,7 @@ demo from another machine, set `BIND_ADDR=0.0.0.0`.
 
 ## The shared Python image
 
-All Python services (connector, validator, DLQ sink, replay, reconciliation,
+All Python services (connector, validator, ingest sink, replay, reconciliation,
 `pulsectl`) share one image, `pulse-py:dev`
 ([ADR-0004](../decisions/adr/0004-ingestion-stack.md), Draft). Each service is a
 different `command:` in that image (`src/ingestion/Dockerfile`), built once and
@@ -103,7 +103,7 @@ shared by the JobManager and the TaskManager, so a killed TaskManager (F2) can r
   3.83 GB ([T40](../benchmarks.md#tests)).
 - **Limits are ceilings, not usage.** The default profile's ceilings add up to
   about 4.9 GB for the services that exist, plus 0.5 GB of targets for the validator
-  and the DLQ sink.
+  and the ingest sink.
 - **Target:** actual usage, measured with `make mem`, stays under **3.5 GB**, so the
   stack fits the smallest team laptop. This is the trigger in ADR-0008. Measure it
   each time a planned service lands, and lower its ceiling if needed.

@@ -1,7 +1,7 @@
 # Contract: database
 
-**Version:** v0 · Proposed starting point (2026-10-15)
-**Producers:** Processing (Flink: `telemetry`, `device_state`, `quality_events`; reconciliation job: `reconciliation`, `control_record`), Ingestion (DLQ sink: `dlq_events`, `ingest_ledger`) · **Consumers:** Storage & Serving (Grafana), Processing (reconciliation)
+**Version:** v1 · 2026-10-21 (open questions settled, see [Decisions](#decisions-v1) and [L-db-v1](../decisions/log.md))
+**Producers:** Processing (Flink: `telemetry`, `device_state`, `quality_events`; reconciliation job: `reconciliation`, `control_record`), Ingestion (ingest sink: `dlq_events`, `ingest_ledger`) · **Consumers:** Storage & Serving (Grafana), Processing (reconciliation)
 **Decided by:** [ADR-0002](../decisions/adr/0002-correctness-model.md), [ADR-0003](../decisions/adr/0003-storage-and-freshness.md), [L-dashboard](../decisions/log.md)
 
 There is one TimescaleDB with eight tables. Storage & Serving owns the schema and may
@@ -16,7 +16,12 @@ file.
   the sink's batching delay.
 - **The identity is `(source_id, run_id, device_id, seq)`.** Writes on it are
   idempotent upserts (`ON CONFLICT … DO UPDATE`).
-- **Retention values are proposals.** They are sized for a laptop.
+- **Retention is sized for a laptop.** Hypertables use retention policies. `dlq_events`
+  is a plain table keyed by `dlq_id`, so a scheduled job (`pulse_dlq_retention`,
+  hourly) deletes its old rows.
+- **Schema creation:** the SQL files in `src/storage-serving/timescaledb/init/`,
+  applied once in name order by `infra/timescaledb/010_pulse_schema.sh` on an empty
+  volume. After a schema change, `make db-reset` applies them again.
 
 ## `telemetry`
 
@@ -80,7 +85,7 @@ Data-quality observations from Flink.
 
 - **Writer:** Flink.
 - **Readers:** the health view and reconciliation.
-- **Hypertable** on `detected_at`.
+- **Hypertable** on `detected_at`, with 1-day chunks.
 - **Key:** `(source_id, run_id, device_id, seq, kind, detected_at)`.
 - **Retention:** 7 days.
 
@@ -97,11 +102,11 @@ Data-quality observations from Flink.
 
 Every rejected line, so it can be inspected in SQL.
 
-- **Writer:** the DLQ sink.
+- **Writer:** the ingest sink.
 - **Updater:** replay sets `replayed_at`.
 - **Readers:** the health view, reconciliation and replay.
 - **Primary key:** `dlq_id`.
-- **Retention:** 7 days, matching the topic.
+- **Retention:** 7 days, matching the topic, by the scheduled job (see Common rules).
 - **Indexes:** `(run_id, reason_code)` and `(dlq_at)`.
 
 | Column | Type | Nullable | Notes |
@@ -131,8 +136,15 @@ Every rejected line, so it can be inspected in SQL.
 
 The 1-minute history behind the one history question.
 
-- **Writer:** a TimescaleDB continuous aggregate over `telemetry`, refreshed every
-  minute.
+- **Writer:** a TimescaleDB continuous aggregate over `telemetry`, with real-time
+  aggregation on (`materialized_only = false`), so minutes not yet refreshed are
+  computed from `telemetry` and the panel never lags.
+- **Refresh:** every minute, looking back 1 day, so late events and DLQ replays,
+  which can come long after their minute ([ADR-0009](../decisions/adr/0009-dlq-replay-path.md)),
+  land in their minute. For anything older, the run-end job can run one full
+  refresh over the run's range (`CALL refresh_continuous_aggregate(...)`). The
+  1-day look-back stays well below `telemetry`'s 7-day retention, so a refresh never
+  wipes history. Agreed on Oct 19 (#44).
 - **Reader:** Grafana (the history panel).
 - **Retention:** 90 days.
 
@@ -145,7 +157,7 @@ The 1-minute history behind the one history question.
 | `avg_heart_rate_bpm` | double precision | no | |
 | `min_heart_rate_bpm` | double precision | no | |
 | `max_heart_rate_bpm` | double precision | no | |
-| `samples` | integer | no | |
+| `samples` | integer | no | `count(*)::integer` |
 
 ## `reconciliation`
 
@@ -170,9 +182,10 @@ One outcome for every expected seq of a run ([ADR-0002](../decisions/adr/0002-co
 A copy of the `ingest-ledger` topic, kept so the health view and reconciliation can
 query it in SQL.
 
-- **Writer:** the DLQ sink service, which also consumes `ingest-ledger`.
+- **Writer:** the ingest sink, which also writes `dlq_events`.
 - **Readers:** the health view and reconciliation.
 - **Key:** `(source_id, logged_at, event)`.
+- **Hypertable** on `logged_at`, with 1-day chunks, so the retention policy applies.
 - **Retention:** 7 days.
 
 | Column | Type | Nullable | Notes |
@@ -237,20 +250,23 @@ WHERE run_id = $run_id AND outcome IN ('unexplained', 'pipeline_loss');
 SELECT reason_code, count(*) FROM dlq_events WHERE run_id = $run_id GROUP BY reason_code;
 ```
 
-## Open questions
+## Decisions (v1)
 
-- **Chunk interval:** is 1 hour right for `telemetry`? At ≈143 ev/s that is about
-  0.5 M rows per chunk.
-- **`quality_events`:** does it need its own table, or can it be a view over Flink's
-  output in `telemetry`?
-- **Schema creation:** an init SQL script mounted into the TimescaleDB container, or
-  a migrations tool? v0 proposes an init script, for the fewest moving parts.
-- **Live counts:** should reconciliation also run live during a run, so the health
-  view's "unaccounted" panel updates? Or only after the run, with a pending count
-  shown meanwhile?
+The four v0 open questions, settled on 2026-10-21 ([L-db-v1](../decisions/log.md)):
+
+- **Chunk interval:** 1 hour for `telemetry` stays. At ≈143 ev/s that is about 0.5 M
+  rows per chunk, small enough for a 512 MB container. The #27 measurement re-checks it with
+  `device_state`.
+- **`quality_events`:** its own table. A gap or a duplicate has no `telemetry` row to
+  flag, so it cannot be a view over `telemetry`.
+- **Schema creation:** an init SQL script, as in Common rules. No migrations tool.
+- **Live counts:** reconciliation runs after the run only. During a run, the
+  Unaccounted panel shows *pending*. A failure still shows within 2 minutes (M4)
+  through the live signals: DLQ by reason, `gap_pending` in `quality_events`, and
+  freshness.
 
 ## Changing this contract
 
 Follow the [change process](README.md#change-process). Storage & Serving owns the
-shapes. A change to a column that Flink or the DLQ sink writes needs a review from
+shapes. A change to a column that Flink or the ingest sink writes needs a review from
 that pod.
