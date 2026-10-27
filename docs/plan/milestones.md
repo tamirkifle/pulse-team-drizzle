@@ -12,7 +12,7 @@ the coming ones by milestone ([tasks](tasks.md)).
 | Wed Oct 21 | Contracts v1 and the full Compose skeleton | Contract open questions answered; all core services start |
 | **Fri Oct 23** | **Thin slice**, and the R1/R2 Plan B decision | Emulator → connector → `raw-events` → validator → `valid-events` → Flink → `telemetry` / `device_state` → Grafana live view |
 | Thu Oct 29 | Course mid-term presentation | The same slice, shown live |
-| **Fri Oct 30** | **Gate 2**: vertical slice with validation, history, setup and the live view | Plus the DLQ sink, the ingest ledger, late/dedup, history, metrics, and a README that works from a fresh clone |
+| **Fri Oct 30** | **Gate 2**: vertical slice with validation, history, setup and the live view | Plus the ingest sink, the ingest ledger, late/dedup, history, metrics, and a README that works from a fresh clone |
 | **Fri Nov 13** | **Core acceptance checks** pass | Plus F1, F2, DLQ replay, reconciliation at 0 unexplained, the trust-and-health view, and M5 timed |
 | Fri Nov 20 | Measure and stabilise | Plus the unified bench on the demo laptop, the engine comparison, and the measured improvement |
 | Mon Nov 30 | Code freeze; backup demo video | — |

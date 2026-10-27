@@ -13,7 +13,7 @@ flowchart LR
   CON["Connector<br/>Ingestion"]
   VAL["Validator<br/>Ingestion"]
   FLK["Flink<br/>Processing"]
-  SNK["DLQ sink<br/>Ingestion"]
+  SNK["Ingest sink<br/>Ingestion"]
   REC["Reconciliation<br/>Processing"]
   DB[("TimescaleDB<br/>Storage & Serving")]
   GRA["Grafana<br/>Storage & Serving"]
@@ -22,6 +22,7 @@ flowchart LR
   EMU -- "source.md" --> CON
   CON -- "raw-events.md" --> VAL
   CON -- "ingest-ledger.md" --> REC
+  CON -- "ingest-ledger.md" --> SNK
   VAL -- "valid-events.md" --> FLK
   VAL -- "dlq-events.md" --> SNK
   FLK -- "database.md" --> DB
@@ -67,7 +68,7 @@ Each contract ends with **Open questions**. Settle them in the PR that answers t
 | [raw-events.md](raw-events.md) | Every raw line, unchanged, with headers | Ingestion (connector, replay) → Ingestion (validator) |
 | [ingest-ledger.md](ingest-ledger.md) | Connections, disconnects, evictions, gaps | Ingestion → Processing (reconciliation), health view |
 | [valid-events.md](valid-events.md) | Parsed, validated events | Ingestion (validator) → Processing (Flink, Spark) |
-| [dlq-events.md](dlq-events.md) | Rejected lines with reasons | Ingestion (validator) → Ingestion (DLQ sink, replay) |
+| [dlq-events.md](dlq-events.md) | Rejected lines with reasons | Ingestion (validator) → Ingestion (ingest sink, replay) |
 | [database.md](database.md) | The eight tables and the view queries | Processing, Ingestion → Storage & Serving |
 | [metrics.md](metrics.md) | Prometheus metric names and labels | All pods → Reliability/DevOps |
 | [dashboards.md](dashboards.md) | The two Grafana views and the history panel | Storage & Serving → users |
