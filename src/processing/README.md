@@ -16,6 +16,8 @@ See the correctness model in [ADR-0002](../../docs/decisions/adr/0002-correctnes
 |---|---|
 | `job/print_valid_events.py` | PRC-01 PyFlink job: reads `valid-events`, parses each value, prints it |
 | `job/valid_event.py` | The `valid-events` value as a dataclass. Pure Python, unit-tested in `tests/unit/test_valid_event.py` |
+| `job/thin_slice.py` | PRC-02 PyFlink job: reads `valid-events`, sets `is_late`, upserts `telemetry` and `device_state` |
+| `job/db_rows.py` | PRC-02 SQL and event-to-row mapping, and the late rule. Pure Python, unit-tested in `tests/unit/test_db_rows.py` |
 | `tools/produce_example.py` | Sends the contract example to `valid-events`, until the validator (ING-04) produces real ones |
 | `plan-b-readiness/` | PRC-09: the ADR-0002 late and gap rules on Spark and on PyFlink, for the Plan B decision. Results in its README |
 
@@ -86,3 +88,57 @@ task ... is not being executed"). That is the task still starting its Python wor
 
 `docker logs` keeps a container's output across restarts, so after a Docker restart
 the earlier lines are still there; `docker compose logs -t` shows when each was printed.
+
+## PRC-02: run the thin slice
+
+From the repo root, with the stack up (`make up`):
+
+```bash
+make flink-run JOB=job/thin_slice.py
+python src/processing/tools/produce_example.py --count 3
+```
+
+Then look at the rows:
+
+```bash
+docker compose exec timescaledb psql -U pulse -d pulse \
+  -c "select device_id, seq, ts, is_late, stored_at from telemetry order by stored_at desc limit 5" \
+  -c "select device_id, seq, ts, last_seen_at from device_state"
+```
+
+What the job does, per event:
+
+- **`telemetry`:** upsert on the identity `(source_id, run_id, device_id, seq)` plus `ts`
+  (the hypertable key). A re-delivered event updates its row; it never adds one, and it
+  never changes `is_late` or `stored_at` ([database contract](../../docs/contracts/database.md)).
+- **`device_state`:** upsert on `(source_id, device_id)`, only when the event's `ts` is
+  newer than the stored one, so a late event never overwrites newer state.
+- **`is_late`** ([ADR-0002](../../docs/decisions/adr/0002-correctness-model.md)): true when
+  `ts` is more than 10 s below the highest `ts` seen so far for the same
+  `(source_id, run_id, device_id)`. Late events are stored, never dropped. It is the same
+  rule as `plan-b-readiness/adr0002.py`, and `tests/unit/test_db_rows.py` checks they agree.
+
+Both sinks flush every 200 ms, on each checkpoint, or at 1,000 rows, whichever comes
+first (`FLUSH_MS`, `BATCH_ROWS`). The job checkpoints every 10 s (at-least-once) and commits
+its offsets to the `prc-02-thin-slice` group, so a fresh submit resumes where the last one
+stopped. Events re-read after a restart land on their existing rows.
+
+To check that a restart stores no duplicates, cancel the job, rewind its offsets, submit
+again, and count:
+
+```bash
+make flink-jobs                      # note the job id, then cancel it in the Flink UI
+docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 \
+  --group prc-02-thin-slice --topic valid-events --reset-offsets --to-earliest --execute
+make flink-run JOB=job/thin_slice.py
+docker compose exec timescaledb psql -U pulse -d pulse -tAc \
+  "select count(*) - count(distinct (source_id, run_id, device_id, seq)) from telemetry"   # 0
+```
+
+The job needs `flink-connector-jdbc` and the PostgreSQL driver in `/opt/flink/lib`; the
+Flink image ([infra/flink/Dockerfile](../../infra/flink/Dockerfile)) adds both. PyFlink 1.20's
+`JdbcSink.sink()` does not work with connector 3.3.0 (it looks for a method that moved to
+`RowJdbcOutputFormat`), so `thin_slice.py` builds the sink itself in `jdbc_sink()`.
+
+The job runs at parallelism 1. A Python key selector above the source's parallelism gets
+events round-robin and loses the per-device order ADR-0002 needs.

@@ -36,5 +36,16 @@ ADD --chown=flink:flink \
   https://repo1.maven.org/maven2/org/apache/flink/flink-sql-connector-kafka/3.3.0-1.20/flink-sql-connector-kafka-3.3.0-1.20.jar \
   /opt/flink/lib/
 
+# JDBC connector and PostgreSQL driver, so the PRC-02 job can upsert into TimescaleDB
+# (ADR-0003). Pinned by checksum (both match Maven Central's SHA-1).
+ADD --chown=flink:flink \
+  --checksum=sha256:50d243cf0e1aac67c2c81c9fb2e9b32bb7d7124b9594df009efa8122e3df1c75 \
+  https://repo1.maven.org/maven2/org/apache/flink/flink-connector-jdbc/3.3.0-1.20/flink-connector-jdbc-3.3.0-1.20.jar \
+  /opt/flink/lib/
+ADD --chown=flink:flink \
+  --checksum=sha256:188976721ead8e8627eb6d8389d500dccc0c9bebd885268a3047180274a6031e \
+  https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.4/postgresql-42.7.4.jar \
+  /opt/flink/lib/
+
 # Checkpoint directory. Created here so the named volume mounted over it is owned by flink.
 RUN mkdir -p /opt/flink/checkpoints && chown flink:flink /opt/flink/checkpoints
