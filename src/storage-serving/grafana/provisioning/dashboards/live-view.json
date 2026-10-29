@@ -370,5 +370,14 @@
       },
       "description": "The live-view query from the database contract: latest readings per device."
     }
-  ]
+  ],
+  "timepicker": {
+    "refresh_intervals": [
+      "1s",
+      "5s",
+      "10s",
+      "30s",
+      "1m"
+    ]
+  }
 }

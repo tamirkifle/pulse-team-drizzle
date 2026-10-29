@@ -1,7 +1,7 @@
 # Contract: dlq-events
 
 **Version:** v0 · Proposed starting point (2026-10-15)
-**Producer:** Ingestion (validator) · **Consumers:** Ingestion (DLQ sink into the `dlq_events` table; replay)
+**Producer:** Ingestion (validator) · **Consumers:** Ingestion (ingest sink into the `dlq_events` table; replay)
 **Decided by:** [ADR-0001](../decisions/adr/0001-ingest-boundary.md), [ADR-0009](../decisions/adr/0009-dlq-replay-path.md) (Draft), [L-failures](../decisions/log.md)
 
 Every line that failed validation, with the reason. Nothing is dropped silently.
@@ -64,18 +64,18 @@ fix (M2).
 Truncated JSON:
 
 ```json
-{"dlq_id": "emu-1:c-0001:812", "raw_line": "{\"device_id\": \"pulse-dev-006\", \"ts\":",
+{"dlq_id": "emu-1:c-3f9a21bc-0001:812", "raw_line": "{\"device_id\": \"pulse-dev-006\", \"ts\":",
  "reason_code": "malformed_json", "rule": "json",
  "detail": [{"reason_code": "malformed_json", "rule": "json", "message": "Expecting value: line 1 column 36"}],
  "device_id": "pulse-dev-006", "seq": null, "source_id": "emu-1", "run_id": "r-20261015-1",
- "connection_id": "c-0001", "line_no": 812, "ingested_at": "2026-10-15T18:00:40.100Z", "origin": "live",
+ "connection_id": "c-3f9a21bc-0001", "line_no": 812, "ingested_at": "2026-10-15T18:00:40.100Z", "origin": "live",
  "replay_of": null, "flags": null, "validated_at": "2026-10-15T18:00:40.104Z", "contract_version": "4346cc5e5b88"}
 ```
 
 An out-of-range value:
 
 ```json
-{"dlq_id": "emu-1:c-0001:950", "raw_line": "{\"device_id\": \"pulse-dev-003\", ... \"spo2_pct\": 9999, ...}",
+{"dlq_id": "emu-1:c-3f9a21bc-0001:950", "raw_line": "{\"device_id\": \"pulse-dev-003\", ... \"spo2_pct\": 9999, ...}",
  "reason_code": "out_of_range", "rule": "/properties/spo2_pct/maximum",
  "detail": [{"reason_code": "out_of_range", "rule": "/properties/spo2_pct/maximum", "message": "9999 is greater than the maximum of 100"}],
  "device_id": "pulse-dev-003", "seq": 6, "...": "envelope as above"}
@@ -84,7 +84,7 @@ An out-of-range value:
 A schema-change line:
 
 ```json
-{"dlq_id": "emu-1:c-0001:1203", "raw_line": "{\"device_id\": \"pulse-dev-004\", ... \"hr_bpm\": 135.0, \"spo2\": 98.7, ...}",
+{"dlq_id": "emu-1:c-3f9a21bc-0001:1203", "raw_line": "{\"device_id\": \"pulse-dev-004\", ... \"hr_bpm\": 135.0, \"spo2\": 98.7, ...}",
  "reason_code": "missing_field", "rule": "/required",
  "detail": [{"reason_code": "missing_field", "rule": "/required", "message": "'heart_rate_bpm' is a required property"},
             {"reason_code": "missing_field", "rule": "/required", "message": "'spo2_pct' is a required property"},
@@ -102,5 +102,5 @@ A schema-change line:
 
 ## Changing this contract
 
-Follow the [change process](README.md#change-process). The DLQ sink and replay owners
+Follow the [change process](README.md#change-process). The ingest sink and replay owners
 review.

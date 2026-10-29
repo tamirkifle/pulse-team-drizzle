@@ -5,7 +5,10 @@
 `connector.py` reads the emulator's TCP stream and produces every line to
 `raw-events` unmutated, with the headers from `docs/contracts/raw-events.md`, and
 records its own connection life in `ingest-ledger`
-(`docs/contracts/ingest-ledger.md`).
+(`docs/contracts/ingest-ledger.md`). `validator/validator.py` reads `raw-events`
+and splits it into `valid-events` and `dlq-events` — see
+[`validator/README.md`](validator/README.md). Both run from the shared `pulse-py`
+image (`Dockerfile`, ADR-0004).
 
 Three rules shape every line of it:
 
@@ -28,7 +31,7 @@ travels as Kafka headers.
 |---|---|
 | `source_id` | `SOURCE_ID`, default `emu-1` |
 | `run_id` | `RUN_ID`, default `warmup` until ING-09 announces a run |
-| `connection_id` | `c-0001`, incremented per TCP connection |
+| `connection_id` | `c-<instance>-0001`, incremented per TCP connection, prefixed with the connector instance so it stays unique across restarts |
 | `line_no` | position in its connection, from 1 |
 | `ingested_at` | UTC with milliseconds, set when the line was framed |
 | `origin` | `live` (ING-06's replay producer sets `dlq_replay`) |
@@ -90,5 +93,5 @@ points.
 ## Not here yet
 
 `ING-03` the `/status` watchdog, `eviction_detected` and `gap` records ·
-`ING-04` the validator, `valid-events` and `dlq-events` · `ING-06` DLQ replay ·
-`ING-07` `/metrics` · `ING-09` `pulsectl run start` and per-device run switching.
+`ING-06` DLQ replay · `ING-07` `/metrics` · `ING-09` `pulsectl run start` and
+per-device run switching.
