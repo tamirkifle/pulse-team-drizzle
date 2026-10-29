@@ -1,7 +1,8 @@
 # Pulse - Team Drizzle
 #
 #   docker compose up -d                      core: emulator, kafka, topics, connector,
-#                                             flink, timescaledb, prometheus, grafana
+#                                             validator, flink, timescaledb, prometheus,
+#                                             grafana
 #   docker compose --profile tools up -d      core + the operator console
 #   docker compose down -v                    stop and remove volumes
 #
@@ -11,7 +12,7 @@
 # Memory ceilings are deliberate. Docker Desktop allocates its own limit,
 # separate from host RAM (check: docker info --format '{{.MemTotal}}').
 # Measured 2026-10-09 on an 8 GB laptop: Docker had only 3.83 GB to give.
-# The default profile's ceilings add up to about 4.9 GB; actual use must stay
+# The default profile's ceilings add up to about 5.1 GB; actual use must stay
 # under 3.5 GB (ADR-0008). Check with `make mem`.
 
 name: pulse
@@ -120,14 +121,14 @@ services:
     restart: "no"
 
   # ------------------------------------------------------------- ingestion
-  # Placeholder so the Ingestion pod has somewhere to build. Reads the TCP
-  # stream and produces raw lines to raw-events. Does no parsing on purpose:
-  # a thin reader cannot fall behind and be silently evicted.
+  # Reads the TCP stream and produces raw lines to raw-events. Does no parsing
+  # on purpose: a thin reader cannot fall behind and be silently evicted.
+  # Runs from the shared pulse-py image (ADR-0004, ING-08) - see Dockerfile.
   connector:
     build:
       context: ./src/ingestion
       dockerfile: Dockerfile
-    image: pulse-connector:dev
+    image: pulse-py:dev
     container_name: pulse-connector
     depends_on:
       emulator: { condition: service_healthy }
@@ -144,6 +145,32 @@ services:
     cpus: 1.0
     restart: unless-stopped
 
+  # Reads raw-events, applies emulator/schema.json, and splits it into
+  # valid-events and dlq-events. Same image as connector (ADR-0004, ING-08).
+  validator:
+    build:
+      context: ./src/ingestion
+      dockerfile: Dockerfile
+    image: pulse-py:dev
+    container_name: pulse-validator
+    command: ["python", "-u", "validator.py"]
+    depends_on:
+      kafka:  { condition: service_healthy }
+      topics: { condition: service_completed_successfully }
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      RAW_TOPIC: raw-events
+      VALID_TOPIC: valid-events
+      DLQ_TOPIC: dlq-events
+      GROUP_ID: pulse-validator
+      SCHEMA_PATH: /app/schema.json
+    volumes:
+      # vendored and read-only: baking it into the image would make
+      # contract_version name a schema nobody can see
+      - ./emulator/schema.json:/app/schema.json:ro
+    networks: [pulse]
+    mem_limit: 256m
+    restart: unless-stopped
   # ------------------------------------------------------------ processing
   # Flink session cluster. The Processing pod submits its PyFlink job from the
   # flink-client container below, never from inside the JobManager:

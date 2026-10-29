@@ -49,14 +49,23 @@ def test_all_four_topics_exist():
     assert TOPICS <= set(out.split())
 
 
+def total(topic):
+    out = kafka("/opt/kafka/bin/kafka-get-offsets.sh",
+                "--bootstrap-server", "localhost:9092", "--topic", topic)
+    return sum(int(l.rsplit(":", 1)[1]) for l in out.strip().splitlines() if ":" in l)
+
+
 def test_raw_events_is_receiving():
-    def total():
-        out = kafka("/opt/kafka/bin/kafka-get-offsets.sh",
-                    "--bootstrap-server", "localhost:9092", "--topic", "raw-events")
-        return sum(int(l.rsplit(":", 1)[1]) for l in out.strip().splitlines() if ":" in l)
-    before = total()
+    before = total("raw-events")
     time.sleep(5)
-    assert total() > before, "no new messages in raw-events - is the connector up?"
+    assert total("raw-events") > before, "no new messages in raw-events - is the connector up?"
+
+
+def test_valid_events_is_receiving():
+    """The validator is the only consumer in the stack: if it stops, this stops."""
+    before = total("valid-events")
+    time.sleep(5)
+    assert total("valid-events") > before, "no new messages in valid-events - is the validator up?"
 
 
 def test_a_real_message_off_the_wire_satisfies_the_contract():
@@ -75,6 +84,8 @@ def test_connector_lifecycle_is_in_the_ledger():
     """A seq gap can only be blamed correctly if our own downtime is recorded."""
     out = kafka("/opt/kafka/bin/kafka-console-consumer.sh",
                 "--bootstrap-server", "localhost:9092", "--topic", "ingest-ledger",
-                "--from-beginning", "--max-messages", "2", "--timeout-ms", "15000")
+                # the topic outlives a restart, so the first records on it may be
+                # the tail of an earlier connector's life, not this one's start
+                "--from-beginning", "--max-messages", "20", "--timeout-ms", "15000")
     events = {json.loads(l)["event"] for l in out.strip().splitlines() if l.startswith("{")}
     assert "stream_connected" in events
