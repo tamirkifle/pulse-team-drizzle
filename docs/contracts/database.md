@@ -163,7 +163,8 @@ The 1-minute history behind the one history question.
 
 One outcome for every expected seq of a run ([ADR-0002](../decisions/adr/0002-correctness-model.md)).
 
-- **Writer:** the reconciliation job, after each run. It joins `telemetry`,
+- **Writer:** the reconciliation job: every 60 s during a run, and once more at run
+  end ([L-recon-live](../decisions/log.md)). It joins `telemetry`,
   `dlq_events`, the ingest ledger and the control record.
 - **Readers:** the health view and the M1 report.
 - **Primary key:** `(source_id, run_id, device_id, seq)`.
@@ -255,15 +256,18 @@ SELECT reason_code, count(*) FROM dlq_events WHERE run_id = $run_id GROUP BY rea
 The four v0 open questions, settled on 2026-10-21 ([L-db-v1](../decisions/log.md)):
 
 - **Chunk interval:** 1 hour for `telemetry` stays. At ≈143 ev/s that is about 0.5 M
-  rows per chunk, small enough for a 512 MB container. The #27 measurement re-checks it with
-  `device_state`.
+  rows per chunk.
 - **`quality_events`:** its own table. A gap or a duplicate has no `telemetry` row to
   flag, so it cannot be a view over `telemetry`.
 - **Schema creation:** an init SQL script, as in Common rules. No migrations tool.
-- **Live counts:** reconciliation runs after the run only. During a run, the
-  Unaccounted panel shows *pending*. A failure still shows within 2 minutes (M4)
-  through the live signals: DLQ by reason, `gap_pending` in `quality_events`, and
-  freshness.
+- **Live counts:** changed on 2026-10-29 ([L-recon-live](../decisions/log.md)).
+  Reconciliation runs every 60 s during a run. Each pass re-checks the whole run, but
+  only the seqs older than 30 s (the settle horizon), so events still in flight are
+  not counted as missing. A pass rewrites the run's rows, so an event that arrives
+  later moves from `unexplained` to its real outcome. The pass at run end checks every
+  seq, and its count is the M1 result. During F2 the count rises while Flink is down
+  and falls back to 0 after it recovers from its checkpoint. A failure also shows
+  within 2 minutes (M4) through the live signals: DLQ by reason, and freshness.
 
 ## Changing this contract
 

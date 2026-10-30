@@ -1,6 +1,6 @@
 # Contract: raw-events
 
-**Version:** v1 · Settled by Chih-Liang Wang (2026-10-20), pending Processing's review
+**Version:** v1 · Settled by Chih-Liang Wang (2026-10-20), reviewed by Processing in X-02 (#38)
 **Producer:** Ingestion (connector; DLQ replay is a second producer) · **Consumer:** Ingestion (validator)
 **Decided by:** [ADR-0001](../decisions/adr/0001-ingest-boundary.md), [ADR-0005](../decisions/adr/0005-event-log.md), [L-keys](../decisions/log.md) (Draft)
 
@@ -59,7 +59,7 @@ A normal line:
 
 ```text
 key:     pulse-dev-003
-headers: source_id=emu-1 run_id=r-20261015-1 connection_id=c-3f9a21bc-0001 line_no=5821
+headers: source_id=emu-1 run_id=r-20261015-180000 connection_id=c-3f9a21bc-0001 line_no=5821
          ingested_at=2026-10-15T18:02:11.204Z origin=live
 value:   {"device_id": "pulse-dev-003", "ts": "2026-10-15T18:02:11.201Z", "seq": 412, "heart_rate_bpm": 130.9, "spo2_pct": 96.6, "steps_cumulative": 14117, "skin_temp_c": 35.9, "battery_pct": 60.3, "activity": "run"}
 ```
@@ -68,7 +68,7 @@ A garbage line (it still carries a device id as text):
 
 ```text
 key:     pulse-dev-002
-headers: source_id=emu-1 run_id=r-20261015-1 connection_id=c-3f9a21bc-0001 line_no=5822
+headers: source_id=emu-1 run_id=r-20261015-180000 connection_id=c-3f9a21bc-0001 line_no=5822
          ingested_at=2026-10-15T18:02:11.209Z origin=live
 value:   NOT-JSON{{{[garbage line from device pulse-dev-002
 ```

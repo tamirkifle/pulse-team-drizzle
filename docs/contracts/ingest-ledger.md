@@ -1,6 +1,6 @@
 # Contract: ingest-ledger
 
-**Version:** v1 · Settled by Chih-Liang Wang (2026-10-20), pending Processing's review
+**Version:** v1 · Settled by Chih-Liang Wang (2026-10-20), reviewed by Processing in X-02 (#38)
 **Producer:** Ingestion (connector) · **Consumers:** Processing (reconciliation), Storage & Serving (health view)
 **Decided by:** [ADR-0001](../decisions/adr/0001-ingest-boundary.md), [ADR-0002](../decisions/adr/0002-correctness-model.md)
 
@@ -50,7 +50,7 @@ become outcome O5 (connection gap).
 ## Example
 
 ```json
-{"event": "gap", "source_id": "emu-1", "run_id": "r-20261015-1", "logged_at": "2026-10-15T18:05:02.410Z",
+{"event": "gap", "source_id": "emu-1", "run_id": "r-20261015-180000", "logged_at": "2026-10-15T18:05:02.410Z",
  "connection_id": "c-3f9a21bc-0002", "disconnected_at": "2026-10-15T18:04:58.002Z",
  "evicted_at": "2026-10-15T18:04:12.880Z", "reconnected_at": "2026-10-15T18:04:59.390Z",
  "outage_s": 46.5, "devices_with_gap": 200, "missing_events": 7012,

@@ -1,5 +1,7 @@
 # Data dictionary
 
+**Version:** v1 · 2026-10-29 ([L-contracts-v1](../decisions/log.md))
+
 This is every field name used at every layer of Pulse: Kafka headers, message
 values, ledger events, database columns and metric labels. The other contracts use
 only names from this file. To add a name, add it here first, in the same PR, with a
@@ -118,7 +120,7 @@ only adds lineage.
 | `unknown_field` | A field not in the schema is present (for example `hr_bpm`) |
 | `wrong_type` | A field has the wrong type |
 | `out_of_range` | A value is outside the schema's range |
-| `bad_pattern` | A string does not match its pattern (for example `device_id` or `ts`) |
+| `bad_pattern` | A string does not match its pattern (for example `device_id` or `ts`), or is not one of its allowed values (`activity`) |
 
 **`outcome`** ([ADR-0002](../decisions/adr/0002-correctness-model.md))
 
