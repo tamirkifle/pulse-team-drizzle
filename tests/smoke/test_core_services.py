@@ -1,8 +1,8 @@
 """
-REL-02: every core service in docker-compose.yml comes up healthy under `make up`.
+REL-02 and REL-03: every core service in docker-compose.yml comes up healthy under `make up`.
 Skipped automatically when the stack is not up, so CI stays green without Docker.
 """
-import json, os, pathlib, subprocess, sys, time, urllib.request
+import json, os, pathlib, subprocess, sys, time, urllib.parse, urllib.request
 import pytest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
@@ -22,7 +22,7 @@ pytestmark = [
 
 # Every default-profile service with a healthcheck. The connector has none yet
 # (deployment.md, open question), so it only has to be running.
-HEALTHY = {"emulator", "kafka", "flink-jobmanager", "flink-taskmanager",
+HEALTHY = {"emulator", "kafka", "kafka-exporter", "flink-jobmanager", "flink-taskmanager",
            "timescaledb", "prometheus", "grafana"}
 
 
@@ -116,22 +116,53 @@ def test_timescaledb_has_the_extension():
     assert out, "the timescaledb extension is not installed in database pulse"
 
 
-def test_prometheus_scrapes_itself():
-    """Only the prometheus job: REL-03 adds targets for services that may not exist
-    yet, and right after startup nothing has been scraped (health is "unknown")."""
-    health = None
+def targets():
+    """Prometheus's active targets, retried: it answers 503 or refuses while it starts."""
     for _ in range(15):
         try:
-            r = json.loads(get(f"{PROMETHEUS}/api/v1/targets"))
-        except OSError as e:          # 503 or refused while Prometheus starts
-            health = f"not answering ({e})"
-        else:
-            own = [t for t in r["data"]["activeTargets"] if t["labels"].get("job") == "prometheus"]
-            health = own[0]["health"] if own else None
-            if health == "up":
-                return
+            return json.loads(get(f"{PROMETHEUS}/api/v1/targets"))["data"]["activeTargets"]
+        except OSError:
+            time.sleep(2)
+    pytest.fail("Prometheus is not answering /api/v1/targets")
+
+
+def query(promql):
+    url = f"{PROMETHEUS}/api/v1/query?" + urllib.parse.urlencode({"query": promql})
+    return json.loads(get(url))["data"]["result"]
+
+
+# REL-03: the targets that exist today. connector and validator join when ING-07
+# serves /metrics; right after startup a target is "unknown" until its first scrape.
+@pytest.mark.parametrize("job, instances", [
+    ("prometheus", 1),
+    ("kafka-exporter", 1),
+    ("flink", 2),                     # JobManager and TaskManager
+])
+def test_prometheus_target_is_up(job, instances):
+    health = None
+    for _ in range(15):
+        health = sorted(t["health"] for t in targets() if t["labels"].get("job") == job)
+        if health == ["up"] * instances:
+            return
         time.sleep(2)
-    assert health == "up", f"prometheus job health: {health}"
+    assert health == ["up"] * instances, f"{job} target health: {health}"
+
+
+def test_every_contract_source_has_a_scrape_job():
+    """docs/contracts/metrics.md: connector and validator are scraped as soon as
+    ING-07 lands, with no change here."""
+    jobs = {t["labels"]["job"] for t in targets()}
+    missing = {"kafka-exporter", "flink", "connector", "validator"} - jobs
+    assert not missing, f"no scrape job for: {missing}"
+
+
+def test_consumer_lag_is_scraped_for_the_validator():
+    """The validator's group is always there in the core stack, so its lag must be."""
+    for _ in range(15):
+        if query('kafka_consumergroup_lag{consumergroup="pulse-validator"}'):
+            return
+        time.sleep(2)
+    pytest.fail("no kafka_consumergroup_lag series for group pulse-validator")
 
 
 def test_grafana_allows_a_1s_refresh():

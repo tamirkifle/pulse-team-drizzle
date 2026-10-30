@@ -59,6 +59,9 @@ ports:           ## where everything is
 	@echo "  prometheus        http://localhost:$${PROMETHEUS_PORT:-9090}      (in-network: prometheus:9090)"
 	@echo "  grafana           http://localhost:$${GRAFANA_PORT:-3000}      (in-network: grafana:3000, admin/admin)"
 
+targets:         ## which Prometheus scrape targets are up (REL-03)
+	@curl -fsS localhost:$${PROMETHEUS_PORT:-9090}/api/v1/targets | python3 -c 'import json,sys; [print("  %-6s %-15s %s" % (t["health"], t["labels"]["job"], t["scrapeUrl"])) for t in json.load(sys.stdin)["data"]["activeTargets"]]'
+
 psql:            ## open a psql shell on TimescaleDB
 	$(COMPOSE) exec timescaledb psql -U pulse -d pulse
 
@@ -78,4 +81,4 @@ flink-jobs:      ## list the jobs on the Flink cluster
 config:          ## validate docker-compose.yml
 	$(COMPOSE) config -q && echo "  docker-compose.yml is valid"
 
-.PHONY: help up tools down clean logs topics tail-raw counts reset preflight mem ports psql db-reset flink-run flink-jobs config
+.PHONY: help up tools down clean logs topics tail-raw counts reset preflight mem ports targets psql db-reset flink-run flink-jobs config
