@@ -1,7 +1,6 @@
 # Flink 1.20 with PyFlink and the Kafka connector, shared by the JobManager, the
-# TaskManager and flink-client. Taken from the Processing pod's T09 spike
-# (src/processing/spike/flink/Dockerfile on garima/processing), so the spike job
-# runs here unchanged.
+# TaskManager and flink-client. Based on the Processing pod's T09 Flink spike;
+# the PRC-02 job (src/processing/job/thin_slice.py) runs on it.
 #
 # Two stages, so the build-only tools (a second JDK, gcc, headers) never reach the
 # final image.
