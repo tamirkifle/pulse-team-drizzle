@@ -93,7 +93,8 @@ def frame(buf: bytes, overlong: bool = False):
         if overlong:                      # tail of a line already emitted truncated
             overlong = False
             continue
-        line = line.strip()
+        if line.endswith(b"\r"):          # tolerate CRLF framing; nothing else is ours to touch
+            line = line[:-1]
         if not line:
             continue
         out.append((line[:MAX_LINE], ["oversize"]) if len(line) > MAX_LINE else (line, []))
@@ -226,7 +227,8 @@ def run(p):
             s = socket.create_connection((EMU_HOST, DATA_PORT), timeout=5)
             s.settimeout(1.0)
             connections += 1
-            conn_id = f"c-{connections:04d}"
+            conn_id = f"c-{INSTANCE[:8]}-{connections:04d}"  # INSTANCE prefix: dlq_id stays
+                                            # unique across restarts, since `connections` resets to 0 each process
             base = base_headers(conn_id)
             log(f"connected to {EMU_HOST}:{DATA_PORT} as {conn_id}")
             ledger(p, "stream_connected", connection_id=conn_id)
@@ -255,7 +257,7 @@ def run(p):
             if _STOP.is_set():
                 break
             log(f"disconnected: {e}")
-            tail = buf.strip()
+            tail = buf[:-1] if buf.endswith(b"\r") else buf
             if tail and base:
                 # a half line is still data the emulator will never resend
                 key, kflags = key_and_flags(tail)
