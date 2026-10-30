@@ -53,4 +53,4 @@ jobs:
         run: pip install -r tests/requirements.txt -r src/ingestion/requirements.txt
 
       - name: Processing tests on 3.10
-        run: python -m pytest tests/unit/test_valid_event.py
+        run: python -m pytest tests/unit/test_valid_event.py tests/unit/test_db_rows.py
