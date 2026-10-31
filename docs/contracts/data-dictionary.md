@@ -84,7 +84,7 @@ only adds lineage.
 | `events_emitted` | integer | — | yes | connector | `ingest-ledger` | `/status` `events_emitted` at the moment of the ledger event |
 | `drops_total` | integer | — | yes | connector | `ingest-ledger` | Lines dropped because the producer's local queue was full, since the connector started |
 | `seconds` | number | s | yes | connector | `ingest-ledger` | Length of an injected test stall |
-| `payload` | object | — | no | DLQ sink | `ingest_ledger` table | The whole ledger event as JSON |
+| `payload` | object | — | no | ingest sink | `ingest_ledger` table | The whole ledger event as JSON |
 | `recorded_at` | string (timestamp) | UTC | no | emulator | `control_record` table | The control-record entry's own timestamp (the emulator's clock) |
 | `record_kind` | string | — | no | emulator | `control_record` table | `lifecycle`, `control` or `anomaly` |
 | `scenario` | string | — | yes | emulator | `control_record` table | The injected scenario |

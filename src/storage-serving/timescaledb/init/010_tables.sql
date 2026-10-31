@@ -65,7 +65,7 @@ CREATE TABLE quality_events (
 SELECT create_hypertable('quality_events', by_range('detected_at', INTERVAL '1 day'));
 
 -- --------------------------------------------------------------- dlq_events
--- Every rejected line, so it can be inspected in SQL. Writer: the DLQ sink.
+-- Every rejected line, so it can be inspected in SQL. Writer: the ingest sink.
 -- Replay sets replayed_at. A plain table (its key is dlq_id); 030 cleans it after 7 days.
 CREATE TABLE dlq_events (
     dlq_id            text        PRIMARY KEY,
@@ -105,7 +105,7 @@ CREATE TABLE reconciliation (
 );
 
 -- ------------------------------------------------------------ ingest_ledger
--- A copy of the ingest-ledger topic. Writer: the DLQ sink service.
+-- A copy of the ingest-ledger topic. Writer: the ingest sink.
 CREATE TABLE ingest_ledger (
     source_id      text        NOT NULL,
     run_id         text        NOT NULL,
