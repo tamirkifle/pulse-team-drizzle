@@ -61,9 +61,19 @@ Give it about a minute after `make up` (if the page says *connection refused*, G
 change). Go to **Dashboards → Pulse → Pulse · Live view**. **Pulse · History** is in
 the same folder.
 
-The live view shows devices once the processing job writes `device_state`
-([PRC-02](docs/plan/tasks.md)). Until then it is empty. To check that it works, load
-five sample devices (four active, one silent):
+`make up` does not start the processing job, so the live view stays empty until you
+start it:
+
+```bash
+make flink-run JOB=job/thin_slice.py
+```
+
+It prints `Job has been submitted` (the `WARNING: Unknown module: jdk.compiler` lines
+are harmless). Within about a minute, the live view shows the emulator's 10 devices as
+**active**, with freshness under 5 s. To check the job is running: `make flink-jobs`.
+
+To check the dashboard on its own, without the pipeline, you can also load five sample
+devices (four active, one silent):
 
 ```bash
 docker exec -i pulse-timescaledb psql -U pulse -d pulse < src/storage-serving/timescaledb/checks/sample_device_state.sql
