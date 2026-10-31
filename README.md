@@ -101,7 +101,6 @@ make clean   # stop everything and delete ALL data, Kafka's included
 | Port 5432 in use | A local PostgreSQL is running | Stop it, or `TIMESCALEDB_PORT=5433 make up` |
 | Grafana cannot bind port 3000 on Windows (`An attempt was made to access a socket in a way forbidden`) | Windows reserves that port | `GRAFANA_PORT=3300 make up`, then open <http://localhost:3300> |
 | `timescaledb` stays unhealthy | An old database volume, or a schema change since it was created | `make db-reset` (drops only the database; Kafka's data stays) |
-| `topics` fails with `set: pipefail: invalid option name` (Windows) | Git checked out a script with CRLF line endings | `rm infra/kafka/create-topics.sh && git -c core.autocrlf=false checkout -- infra/kafka/create-topics.sh` |
 | No **Pulse** folder in Grafana | Grafana started before the provisioning files were there | `docker compose restart grafana` |
 
 The [runbook](docs/runbook.md) has the rules for measured runs.
