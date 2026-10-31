@@ -5,8 +5,9 @@
 **Decided by:** [ADR-0007](../decisions/adr/0007-observability.md), [L-dashboard](../decisions/log.md)
 
 These are the Prometheus metrics behind the trust-and-health view. Every service
-serves them at `GET /metrics`, in Prometheus text format. Business data such as
-readings and DLQ rows lives in TimescaleDB, not here.
+serves them at `GET /metrics` on port 8000 inside its container, in Prometheus
+text format. Business data such as readings and DLQ rows lives in TimescaleDB, not
+here.
 
 ## Rules
 
@@ -15,6 +16,9 @@ readings and DLQ rows lives in TimescaleDB, not here.
 - **Low cardinality:** no `device_id`, `seq` or `run_id` labels. Per-device questions
   are SQL against TimescaleDB.
 - **Scraping:** Prometheus scrapes every 5 s.
+- **Reconciliation is a long-running service.** It runs every 60 s during a run
+  ([L-recon-live](../decisions/log.md)), so it is a Compose service named
+  `reconciliation` that serves `/metrics` on port 8000, not a one-shot job.
 
 ## Metrics
 
@@ -28,14 +32,16 @@ readings and DLQ rows lives in TimescaleDB, not here.
 | `pulse_validator_dlq_total` | counter | `reason_code` | validator | DLQ by reason |
 | `pulse_stage_delay_seconds` | histogram | `stage` | connector, validator | Per-stage delay before storage |
 | `pulse_reconciliation_unexplained` | gauge | — | reconciliation job, after every pass ([database](database.md#reconciliation)) | Unaccounted (must be 0) |
+| `pulse_reconciliation_last_pass_timestamp_seconds` | gauge (Unix time) | — | reconciliation job, after every pass | Unaccounted (stale check) |
 
 **From other sources:**
 
-- **Kafka consumer lag** per consumer group, from
+- **Kafka consumer lag** per consumer group, topic and partition, from
   [`kafka-exporter`](https://github.com/danielqsj/kafka_exporter)
   (`kafka_consumergroup_lag`). It reads each group's committed offsets. Flink commits
   its offsets only on a checkpoint (every 10 s), so Flink's lag rises and falls in
-  steps of up to one checkpoint. Lag that keeps growing is the F2 signal.
+  steps of up to one checkpoint. Lag that keeps growing is the F2 signal. A partition
+  with no committed offset yet reports `-1`, so panels sum only values `>= 0`.
 - **Flink metrics** from the Flink Prometheus reporter: busy time, backpressure,
   checkpoint duration, and restarts.
 

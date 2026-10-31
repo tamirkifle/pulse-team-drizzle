@@ -164,7 +164,8 @@ The 1-minute history behind the one history question.
 One outcome for every expected seq of a run ([ADR-0002](../decisions/adr/0002-correctness-model.md)).
 
 - **Writer:** the reconciliation job: every 60 s during a run, and once more at run
-  end ([L-recon-live](../decisions/log.md)). It joins `telemetry`,
+  end ([L-recon-live](../decisions/log.md)). It is a long-running Compose service,
+  `reconciliation` ([metrics](metrics.md#rules)). It joins `telemetry`,
   `dlq_events`, the ingest ledger and the control record.
 - **Readers:** the health view and the M1 report.
 - **Primary key:** `(source_id, run_id, device_id, seq)`.
