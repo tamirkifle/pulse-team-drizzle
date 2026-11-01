@@ -134,7 +134,7 @@ Architecture decisions are in [`docs/decisions/adr/`](../decisions/adr/), one fi
 | [0006](../decisions/adr/0006-stream-processing-stack.md) | Stream processing: Flink primary, Spark for the comparison only, Plan B on Oct 23 | Accepted |
 | [0007](../decisions/adr/0007-observability.md) | Observability: Prometheus for pipeline health, separate from business data | Accepted |
 | [0008](../decisions/adr/0008-deployment.md) | Deployment: Docker Compose, one host, profiles | Accepted |
-| [0009](../decisions/adr/0009-dlq-replay-path.md) | DLQ replay: operator-triggered re-publish to `raw-events` | Draft |
+| [0009](../decisions/adr/0009-dlq-replay-path.md) | DLQ replay: operator-triggered re-publish to `raw-events` | Accepted |
 
 Smaller decisions are rows in the [decision log](../decisions/log.md):
 
