@@ -171,6 +171,27 @@ services:
     networks: [pulse]
     mem_limit: 256m
     restart: unless-stopped
+
+  # Operator CLI (ING-09). One-shot, same image as connector:
+  #   docker compose run --rm pulsectl run start --profile soak-200
+  # or `make run-start PROFILE=soak-200`. Prints the new run_id.
+  pulsectl:
+    profiles: ["tools"]
+    image: pulse-py:dev
+    container_name: pulse-pulsectl
+    entrypoint: ["python", "-u", "pulsectl.py"]
+    command: ["--help"]
+    depends_on:
+      emulator: { condition: service_healthy }
+      kafka:    { condition: service_healthy }
+    environment:
+      EMULATOR_HOST: emulator
+      EMULATOR_CONTROL_PORT: "9001"
+      KAFKA_BOOTSTRAP: kafka:9092
+      LEDGER_TOPIC: ingest-ledger
+    networks: [pulse]
+    mem_limit: 128m
+    restart: "no"
   # ------------------------------------------------------------ processing
   # Flink session cluster. The Processing pod submits its PyFlink job from the
   # flink-client container below, never from inside the JobManager:
