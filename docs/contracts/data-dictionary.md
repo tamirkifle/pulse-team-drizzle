@@ -90,7 +90,7 @@ only adds lineage.
 | `recorded_at` | string (timestamp) | UTC | no | emulator | `control_record` table | The control-record entry's own timestamp (the emulator's clock) |
 | `record_kind` | string | — | no | emulator | `control_record` table | `lifecycle`, `control` or `anomaly` |
 | `scenario` | string | — | yes | emulator | `control_record` table | The injected scenario |
-| `anomaly_id` | string | — | yes | emulator | `control_record` table | The id an inject call returns, for example `a-0007` |
+| `anomaly_id` | string | — | no | emulator | `control_record` table | The entry's id, for example `a-0007`. Every entry has one, lifecycle and control entries too |
 | `details` | object | — | no | emulator | `control_record` table | The entry's details, including `first_missing_seq`, `last_missing_seq` and `seq_replaced` |
 | `coverage` | string | — | yes | reconciliation | `control_record` table | `seen`, or `not_seen` when an anomaly was injected while we were not connected |
 | `result` | string | — | no | validator | metric label | `valid` or `dlq` |
