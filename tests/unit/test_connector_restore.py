@@ -1,0 +1,90 @@
+"""
+A restarted connector keeps the run it was in (ING-09): it reads the last
+run_started from ingest-ledger, and starts a new run if the control record
+shows a profile change made while it was down.
+"""
+import pathlib, sys
+import pytest
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+from conftest import load, ROOT
+
+conn = load(ROOT / "src" / "ingestion" / "connector.py", "connector_under_test")
+
+
+@pytest.fixture(autouse=True)
+def keep_tracker():
+    # restore_run sets the module's TRACKER; the module is shared with other files
+    saved = conn.TRACKER
+    yield
+    conn.TRACKER = saved
+
+
+def started(run_id, first_ts, source="emu-1"):
+    return {"event": "run_started", "source_id": source, "run_id": run_id,
+            "previous_run_id": "warmup", "first_ts": first_ts}
+
+
+def profile(ts):
+    return {"ts": ts, "kind": "control", "scenario": "profile", "anomaly_id": "a-0001",
+            "details": {"profile": "soak-200"}}
+
+
+def test_last_run_started_picks_the_latest_for_this_source():
+    records = [started("r-a", "2026-11-01T10:00:00.000Z"),
+               {"event": "stream_connected", "source_id": "emu-1", "run_id": "r-a"},
+               started("r-b", "2026-11-01T11:00:00.000Z"),
+               started("r-other", "2026-11-01T12:00:00.000Z", source="emu-2"),
+               {"event": "connector_stopped", "source_id": "emu-1", "run_id": "r-b"}]
+    assert conn.last_run_started(records, "emu-1") == ("r-b", "2026-11-01T11:00:00.000Z")
+
+
+def test_no_run_started_restores_warmup():
+    assert conn.last_run_started([{"event": "connector_started", "source_id": "emu-1"}],
+                                 "emu-1") == ("warmup", None)
+
+
+def test_a_forced_run_restores_with_no_first_ts():
+    rec = started("r-c", None)
+    assert conn.last_run_started([rec], "emu-1") == ("r-c", None)
+
+
+def test_profile_change_after_run_start_is_detected():
+    assert conn.profile_changed_since([profile("2026-11-01T11:00:05.000Z")],
+                                      "2026-11-01T11:00:00.000Z") is True
+
+
+def test_older_profile_entry_is_not():
+    entries = [profile("2026-11-01T10:59:59.000Z"),
+               {"ts": "2026-11-01T11:30:00.000Z", "kind": "anomaly", "scenario": "late"}]
+    assert conn.profile_changed_since(entries, "2026-11-01T11:00:00.000Z") is False
+
+
+def test_warmup_never_triggers():
+    # the emulator logs a profile entry at its own launch; that is not a run
+    assert conn.profile_changed_since([profile("2026-11-01T11:00:05.000Z")], None) is False
+
+
+def test_control_record_failure_is_empty(monkeypatch):
+    monkeypatch.setattr(conn, "EMU_HOST", "127.0.0.1")
+    monkeypatch.setattr(conn, "CTRL_PORT", 1)          # nothing listens on port 1
+    assert conn.control_record(timeout=0.5) == []
+
+
+def test_restore_builds_the_tracker_and_writes_restart_check(monkeypatch):
+    sent = []
+    monkeypatch.setattr(conn, "ledger", lambda p, event, **f: sent.append((event, f)))
+    tracker = conn.restore_run(None, [started("r-b", "2026-11-01T11:00:00.000Z")],
+                               [profile("2026-11-01T11:05:00.000Z")])
+    assert tracker.newest != "r-b"
+    # first_ts is the profile entry's ts, so a later restart can check against it
+    assert sent == [("run_started", {"previous_run_id": "r-b",
+                                     "first_ts": "2026-11-01T11:05:00.000Z",
+                                     "first_device": None, "cause": "restart_check"})]
+    assert tracker.newest_first_ts == "2026-11-01T11:05:00.000Z"
+
+
+def test_restore_without_a_profile_change_keeps_the_run(monkeypatch):
+    sent = []
+    monkeypatch.setattr(conn, "ledger", lambda p, event, **f: sent.append((event, f)))
+    tracker = conn.restore_run(None, [started("r-b", "2026-11-01T11:00:00.000Z")], [])
+    assert tracker.newest == "r-b" and sent == []

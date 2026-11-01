@@ -237,6 +237,87 @@ def source_status(timeout=2.0):
         return {}
 
 
+def last_run_started(records, source_id):
+    """(run_id, first_ts) of the last run_started for this source, or warmup."""
+    found = ("warmup", None)
+    for rec in records:
+        if rec.get("event") == "run_started" and rec.get("source_id") == source_id:
+            found = (rec["run_id"], rec.get("first_ts"))
+    return found
+
+
+def read_ledger(timeout_s=10.0):
+    """Every ingest-ledger record now in the topic (1 partition, 24 h).
+
+    Read once at start, from the beginning to the end as it is now. Never
+    commits offsets. An unreadable record is skipped.
+    """
+    from confluent_kafka import Consumer, TopicPartition
+    c = Consumer({"bootstrap.servers": BOOTSTRAP, "group.id": f"pulse-connector-restore-{INSTANCE}",
+                  "enable.auto.commit": False})
+    out = []
+    try:
+        low, high = c.get_watermark_offsets(TopicPartition(LEDGER, 0), timeout=timeout_s)
+        if high <= low:
+            return out
+        c.assign([TopicPartition(LEDGER, 0, low)])
+        deadline = time.time() + timeout_s
+        while time.time() < deadline:
+            msg = c.poll(0.5)
+            if msg is None or msg.error():
+                continue
+            try:
+                out.append(json.loads(msg.value()))
+            except ValueError:
+                pass
+            if msg.offset() >= high - 1:
+                break
+        else:
+            log(f"WARNING read only {len(out)} ledger records before the {timeout_s:g}s timeout")
+    finally:
+        c.close()
+    return out
+
+
+def control_record(limit=1000, timeout=2.0):
+    """The emulator's control record entries; [] if it does not answer."""
+    try:
+        url = f"http://{EMU_HOST}:{CTRL_PORT}/control-record?limit={limit}"
+        with urllib.request.urlopen(url, timeout=timeout) as r:
+            return json.load(r).get("entries", [])
+    except Exception:
+        return []
+
+
+def latest_profile_ts(entries):
+    """ts of the newest profile change in the control record, or None."""
+    times = [e.get("ts") for e in entries
+             if e.get("kind") == "control" and e.get("scenario") == "profile" and e.get("ts")]
+    return max(times) if times else None
+
+
+def profile_changed_since(entries, first_ts):
+    """True if a profile change came after the run started at first_ts.
+
+    Never for warmup (first_ts None): the emulator logs a profile entry at its
+    own launch, and that does not start a run.
+    """
+    latest = latest_profile_ts(entries)
+    return bool(first_ts and latest and latest > first_ts)
+
+
+def restore_run(p, ledger_records, control_entries):
+    """Set TRACKER to the run this source was in before a restart. A profile
+    change while we were down starts a new run (cause restart_check)."""
+    global TRACKER
+    TRACKER = RunTracker(*last_run_started(ledger_records, SOURCE_ID))
+    log(f"restored run {TRACKER.newest} (started {TRACKER.newest_first_ts})")
+    if profile_changed_since(control_entries, TRACKER.newest_first_ts):
+        write_run_started(p, TRACKER.force_new_run(
+            "restart_check", first_ts=latest_profile_ts(control_entries)))
+    return TRACKER
+
+
 def run(p):
     log(f"instance={INSTANCE} run_id={TRACKER.newest} -> {BOOTSTRAP} topics={RAW_TOPIC},{LEDGER}")
     st = source_status()
@@ -302,6 +383,7 @@ def main():
     signal.signal(signal.SIGTERM, _on_signal)
     signal.signal(signal.SIGINT, _on_signal)
     p = producer()
+    restore_run(p, read_ledger(), control_record())
     try:
         run(p)
     finally:

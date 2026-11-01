@@ -78,9 +78,10 @@ class RunTracker:
         self.newest, self._newest_first_ts = start.run_id, first_ts
         return start
 
-    def force_new_run(self, cause):
-        """Start a run without a reset line (the restart check)."""
-        return self._start(cause)
+    def force_new_run(self, cause, first_ts=None):
+        """Start a run without a reset line (the restart check). first_ts is
+        then the emulator ts of the profile change that started it."""
+        return self._start(cause, first_ts.encode() if first_ts else None)
 
     def assign(self, device, seq, ts):
         """The run for one line -> (run_id, RunStart if this line started a run)."""

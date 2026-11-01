@@ -157,6 +157,13 @@ def test_force_new_run():
     assert t.assign("pulse-dev-002", 5, ts(11)) == ("r-1", None)
 
 
+def test_force_new_run_keeps_a_given_first_ts():
+    t = tracker()
+    start = t.force_new_run("restart_check", first_ts="2026-11-01T17:05:00.000Z")
+    assert start.first_ts == "2026-11-01T17:05:00.000Z"
+    assert t.newest_first_ts == "2026-11-01T17:05:00.000Z"
+
+
 def test_restored_run_is_the_newest():
     t = tracker(run_id="r-old", first_ts="2026-11-01T16:00:00.000Z")
     assert t.newest == "r-old" and t.newest_first_ts == "2026-11-01T16:00:00.000Z"
