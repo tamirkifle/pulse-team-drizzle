@@ -2,7 +2,7 @@
 
 ## Status
 
-Draft
+Accepted · partner 2026-10-20
 
 Deciders: Tamir Yirga, Garima Daryani · Date: 2026-10-15
 

@@ -20,7 +20,7 @@ validation rule is wrong, it can be fixed and the raw lines replayed.
 
 ## Key
 
-This follows [L-keys](../decisions/log.md), which is still Draft:
+This follows [L-keys](../decisions/log.md), a team decision:
 
 1. **Scan the raw bytes** for the first match of `pulse-dev-[0-9]{3,}`. Do not parse
    JSON. This works for normal lines, truncated JSON and the emulator's garbage line,
