@@ -2,6 +2,11 @@
 .DEFAULT_GOAL := help
 COMPOSE := docker compose
 
+# No build attestations, so an unchanged image keeps its ID and a second `make up`
+# recreates nothing (#71). provenance: false in docker-compose.yml is not enough on
+# every Compose version (Compose 5.3.0 still adds them).
+export BUILDX_NO_DEFAULT_ATTESTATIONS := 1
+
 help:            ## show this help
 	@grep -hE '^[a-z-]+:.*?##' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n",$$1,$$2}'
 

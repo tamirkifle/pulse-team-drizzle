@@ -161,8 +161,10 @@ def test_a_second_up_keeps_the_same_job():
     before = [j["jid"] for j in thin_slice_jobs()]
     if not before:
         pytest.skip("no thin-slice job running (FLINK_JOB= make up?)")
-    # What `make up` runs. Not --wait: it reports flink-job's exit as a failure.
+    # What `make up` runs, with the Makefile's variable. Not --wait: it reports
+    # flink-job's exit as a failure.
     out = subprocess.run(["docker", "compose", "up", "-d", "--build"],
+                         env={**os.environ, "BUILDX_NO_DEFAULT_ATTESTATIONS": "1"},
                          capture_output=True, text=True, timeout=600)
     assert out.returncode == 0, out.stderr[-500:]
     for _ in range(60):               # let the submitter finish before counting

@@ -25,8 +25,10 @@ name: pulse
 #     a new ID on every build. flink-jobmanager builds pulse-flink and connector builds
 #     pulse-py; the others only name the image. flink-client (tools profile) builds too,
 #     so `docker compose run flink-client` works on a fresh clone.
-#   - Every build sets provenance: false. Docker Desktop otherwise adds a build record
-#     with a timestamp to the image.
+#   - No build attestations. Docker Desktop otherwise adds a build record with a
+#     timestamp to the image. Every build sets provenance: false, but some Compose
+#     versions ignore it (5.3.0 does), so the Makefile also exports
+#     BUILDX_NO_DEFAULT_ATTESTATIONS=1. Use `make up`, not `docker compose up --build`.
 x-flink-image: &flink-image
   image: pulse-flink:1.20.0
 
