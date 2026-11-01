@@ -204,9 +204,13 @@ query it in SQL.
 The emulator's ground truth for a run, captured so that reconciliation can join
 against it.
 
-- **Writer:** the reconciliation job. At run end it reads `GET /control-record`.
+- **Writer:** the reconciliation job. Each pass (every 60 s, and the one at run end)
+  reads `GET /control-record` and upserts the run's entries, so a dropout is explained
+  during the run, not only at its end.
 - **Readers:** reconciliation and the M1/M2 reports.
-- **Key:** `(source_id, run_id, recorded_at, record_kind)`.
+- **Key:** `(source_id, run_id, recorded_at, anomaly_id)`. Two entries can share a
+  millisecond, but each has its own `anomaly_id`. The emulator numbers them again from
+  `a-0001` after a restart, so `recorded_at` stays in the key.
 
 | Column | Type | Nullable | Notes |
 |---|---|---|---|
@@ -215,7 +219,7 @@ against it.
 | `recorded_at` | timestamptz | no | The entry's own timestamp, set by the emulator |
 | `record_kind` | text | no | `lifecycle`, `control` or `anomaly` |
 | `scenario` | text | yes | For anomalies: `dropout`, `corrupt`, `late`, `schema-change`, `combined` |
-| `anomaly_id` | text | yes | For example `a-0007` |
+| `anomaly_id` | text | no | For example `a-0007`. Every entry has one, lifecycle and control entries too |
 | `details` | jsonb | no | Includes `first_missing_seq`, `last_missing_seq`, `seq_replaced` where they apply |
 | `coverage` | text | yes | Set by reconciliation: `seen`, or `not_seen` when the anomaly was injected while we were not connected |
 
