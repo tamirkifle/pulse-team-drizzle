@@ -1,6 +1,6 @@
 # Contract: ingest-ledger
 
-**Version:** v1 · Settled by Chih-Liang Wang (2026-10-20), reviewed by Processing in X-02 (#38)
+**Version:** v1.1 · 2026-11-01: `run_started` is written when the connector finds a new run (ING-09). v1 settled by Chih-Liang Wang (2026-10-20), reviewed by Processing in X-02 (#38)
 **Producer:** Ingestion (connector) · **Consumers:** Processing (reconciliation), Storage & Serving (health view)
 **Decided by:** [ADR-0001](../decisions/adr/0001-ingest-boundary.md), [ADR-0002](../decisions/adr/0002-correctness-model.md)
 
@@ -34,7 +34,7 @@ become outcome O5 (connection gap).
 | event | When | Extra fields |
 |---|---|---|
 | `connector_started` | The process starts | — |
-| `run_started` | `pulsectl run start` announced a new run ([raw-events](raw-events.md#runs)) | `previous_run_id` |
+| `run_started` | The connector found a new run ([raw-events](raw-events.md#runs)), before the first line of that run | `previous_run_id`, `first_ts`, `first_device`, `cause` |
 | `stream_connected` | A TCP connection delivers its first line | `down_s` and `reason` (the reason for the previous disconnect), on a reconnect |
 | `stream_disconnected` | The connector closes or loses the connection | `reason`, `disconnected_at`, `evicted_at` (if the watchdog saw an eviction first) |
 | `eviction_detected` | `connected_clients` drops below `clients_when_connected` while we are quiet | `connected_clients`, `clients_when_connected`, `events_emitted` |
@@ -50,7 +50,7 @@ become outcome O5 (connection gap).
 ## Example
 
 ```json
-{"event": "gap", "source_id": "emu-1", "run_id": "r-20261015-180000", "logged_at": "2026-10-15T18:05:02.410Z",
+{"event": "gap", "source_id": "emu-1", "run_id": "r-20261015-1800-3f9a21", "logged_at": "2026-10-15T18:05:02.410Z",
  "connection_id": "c-3f9a21bc-0002", "disconnected_at": "2026-10-15T18:04:58.002Z",
  "evicted_at": "2026-10-15T18:04:12.880Z", "reconnected_at": "2026-10-15T18:04:59.390Z",
  "outage_s": 46.5, "devices_with_gap": 200, "missing_events": 7012,
@@ -80,6 +80,8 @@ The `missing` map is cut short here. A real event lists every device that has a 
   eight (`run_started`, `eviction_detected`, `gap`, `source_stopped`,
   `source_unreachable`, `source_running`, `stall_started`, `stall_ended`) are
   confirmed as the target shape for ING-03 and ING-09 to build against.
+  `run_started` is built (ING-09, v1.1) and gained `first_ts`, `first_device` and
+  `cause`.
 - **A crashed connector cannot write `stream_disconnected`.** Accepted: the next
   `connector_started` closes the open interval, and the interval starts at the
   last line of that source in `raw-events`. ING-03 implements this.

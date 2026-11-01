@@ -51,15 +51,15 @@ A contract changes like code:
 
 ## Status
 
-Every contract is at **v1** (X-02, #38). Each one ends with **Decisions (v1)**, the
+Every contract is at **v1** (X-02, #38); `raw-events` and `ingest-ledger` are at v1.1 (ING-09, #14). Each one ends with **Decisions (v1)**, the
 answers to its v0 open questions.
 
 | contract | version |
 |---|---|
 | [data-dictionary.md](data-dictionary.md) | v1 · 2026-10-29 |
 | [source.md](source.md) | v1 · 2026-10-29 |
-| [raw-events.md](raw-events.md) | v1 · 2026-10-20 |
-| [ingest-ledger.md](ingest-ledger.md) | v1 · 2026-10-20 |
+| [raw-events.md](raw-events.md) | v1.1 · 2026-11-01 (runs found by the connector) |
+| [ingest-ledger.md](ingest-ledger.md) | v1.1 · 2026-11-01 (`run_started` fields) |
 | [valid-events.md](valid-events.md) | v1 · 2026-10-29 |
 | [dlq-events.md](dlq-events.md) | v1 · 2026-10-29 |
 | [database.md](database.md) | v1 · 2026-10-21, live counts changed 2026-10-29 |
