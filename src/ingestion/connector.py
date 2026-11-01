@@ -246,15 +246,21 @@ def last_run_started(records, source_id):
     return found
 
 
-def read_ledger(timeout_s=10.0):
+def read_ledger(timeout_s=10.0, consumer=None):
     """Every ingest-ledger record now in the topic (1 partition, 24 h).
 
     Read once at start, from the beginning to the end as it is now. Never
-    commits offsets. An unreadable record is skipped.
+    commits offsets. An unreadable record is skipped. Raises if the end is not
+    reached in time: a partial ledger could restore warmup mid-run, so the
+    connector exits and the restart policy tries again.
     """
-    from confluent_kafka import Consumer, TopicPartition
-    c = Consumer({"bootstrap.servers": BOOTSTRAP, "group.id": f"pulse-connector-restore-{INSTANCE}",
-                  "enable.auto.commit": False})
+    from confluent_kafka import TopicPartition
+    c = consumer
+    if c is None:
+        from confluent_kafka import Consumer
+        c = Consumer({"bootstrap.servers": BOOTSTRAP,
+                      "group.id": f"pulse-connector-restore-{INSTANCE}",
+                      "enable.auto.commit": False})
     out = []
     try:
         low, high = c.get_watermark_offsets(TopicPartition(LEDGER, 0), timeout=timeout_s)
@@ -273,20 +279,41 @@ def read_ledger(timeout_s=10.0):
             if msg.offset() >= high - 1:
                 break
         else:
-            log(f"WARNING read only {len(out)} ledger records before the {timeout_s:g}s timeout")
+            raise RuntimeError(f"read only {len(out)} ingest-ledger records of {high - low} "
+                               f"in {timeout_s:g}s; not restoring from a partial ledger")
     finally:
         c.close()
     return out
 
 
 def control_record(limit=1000, timeout=2.0):
-    """The emulator's control record entries; [] if it does not answer."""
+    """The emulator's control record entries; None if it does not answer."""
     try:
         url = f"http://{EMU_HOST}:{CTRL_PORT}/control-record?limit={limit}"
         with urllib.request.urlopen(url, timeout=timeout) as r:
             return json.load(r).get("entries", [])
     except Exception:
-        return []
+        return None
+
+
+def control_record_when_up(fetch=control_record, wait=None, every=2.0):
+    """The control record, retried until the emulator answers.
+
+    After a restart it is the only way to see a profile change or an emulator
+    restart made while we were down, and we cannot read data without the
+    emulator anyway. Returns [] only if the connector is told to stop.
+    """
+    wait = _STOP.wait if wait is None else wait
+    warned = False
+    while True:
+        entries = fetch()
+        if entries is not None:
+            return entries
+        if not warned:
+            log(f"control record not answering at {EMU_HOST}:{CTRL_PORT}; retrying every {every:g}s")
+            warned = True
+        if wait(every):
+            return []
 
 
 def latest_profile_ts(entries):
@@ -383,7 +410,7 @@ def main():
     signal.signal(signal.SIGTERM, _on_signal)
     signal.signal(signal.SIGINT, _on_signal)
     p = producer()
-    restore_run(p, read_ledger(), control_record())
+    restore_run(p, read_ledger(), control_record_when_up())
     try:
         run(p)
     finally:

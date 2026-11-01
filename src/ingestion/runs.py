@@ -5,7 +5,7 @@ A `POST /profile` (or an emulator restart) sends every device back to seq 1.
 The connector finds that in the stream, per device, and mints the run_id:
 
   * Inside one run, a device's seq and ts rise together. A late event has
-    both lower. Only a new run makes seq fall while ts rises.
+    both lower. Only a new run makes seq fall (or repeat) while ts rises.
   * A device that resets while on the newest run starts a new run (mint).
     A device that resets while on an older run joins the newest.
   * After a device resets, a line older than its reset line with a seq at or
@@ -19,7 +19,9 @@ import re, secrets, time
 from dataclasses import dataclass
 
 DEVICE_RE = re.compile(rb"pulse-dev-[0-9]{3,}")
-SEQ_RE = re.compile(rb'"seq":\s*([0-9]+)')
+# The digits must end at a delimiter: a line cut inside its seq ("seq": 4 of
+# 412) or a non-integer seq (1e9, 12.5) is unreadable, never a smaller seq.
+SEQ_RE = re.compile(rb'"seq":\s*([0-9]+)\s*[,}]')
 # The schema's ts pattern: fixed width, so comparing the bytes compares times.
 TS_RE = re.compile(rb'"ts":\s*"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z)"')
 
@@ -96,7 +98,9 @@ class RunTracker:
             return st.run, None
         if st.reset_ts is not None and ts < st.reset_ts and seq >= st.reset_seq:
             return st.prev_run, None            # old-run straggler
-        if seq < st.last_seq and ts > st.last_ts:
+        # <=, not <: a second profile change during the run's first pass sends
+        # seq 1 again after seq 1 (a profile change waits for the current pass)
+        if seq <= st.last_seq and ts > st.last_ts:
             start = None
             if st.run == self.newest:
                 start = self._start("seq_reset", ts, device)

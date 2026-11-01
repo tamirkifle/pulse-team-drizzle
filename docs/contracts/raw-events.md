@@ -97,16 +97,16 @@ would collide with the old run's rows.
 
 **The connector finds each run in the stream.** Inside one run, a device's `seq` and
 `ts` rise together; a late event has both lower. Only a new run makes `seq` fall
-while `ts` rises. The connector reads `device_id`, `seq` and `ts` with byte scans (no
+(or repeat) while `ts` rises. The connector reads `device_id`, `seq` and `ts` with byte scans (no
 JSON parse) and decides each line's run per device, in this order:
 
 | The line | `run_id` |
 |---|---|
 | No readable device | The newest run |
 | A device seen for the first time | The newest run |
-| No readable `seq` or `ts` (a `ts` must match the schema's pattern) | The device's current run |
+| No readable `seq` or `ts` (a `seq` must be an integer followed by `,` or `}`, so a line cut inside its `seq` is unreadable; a `ts` must match the schema's pattern) | The device's current run |
 | `ts` older than the device's reset line, `seq` at or above the reset line's | The device's previous run: an old-run straggler |
-| `seq` lower than the device's last **and** `ts` newer than its last | **A reset.** The device was on the newest run: the connector mints a new run and writes `run_started`. It was on an older run: it joins the newest. |
+| `seq` at or below the highest `seq` seen for the device **and** `ts` newer than the newest `ts` seen for it (the two are tracked separately, so a late event changes neither) | **A reset.** The device was on the newest run: the connector mints a new run and writes `run_started`. It was on an older run: it joins the newest. |
 | Anything else | The device's current run |
 
 - **`run_id`** is `r-YYYYMMDD-HHMM-<6 hex>` (UTC, the connector's clock), for

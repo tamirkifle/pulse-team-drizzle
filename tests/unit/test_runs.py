@@ -45,6 +45,22 @@ def test_scan_rejects_a_ts_that_is_not_millisecond_width():
     assert runs.scan(line) == ("pulse-dev-006", 4, None)
 
 
+def test_scan_cut_inside_seq_digits_is_unreadable():
+    # a cut_at_disconnect tail: the real seq was 412, the line ends after "4"
+    tail = b'{"device_id": "pulse-dev-003", "ts": "2026-11-01T17:00:11.000Z", "seq": 4'
+    assert runs.scan(tail) == ("pulse-dev-003", None, b"2026-11-01T17:00:11.000Z")
+
+
+def test_scan_non_integer_seq_is_unreadable():
+    for bad in (b"1e9", b"12.5", b"-3"):
+        line = b'{"device_id": "pulse-dev-003", "ts": "2026-11-01T17:00:11.000Z", "seq": ' + bad + b', "x": 1}'
+        assert runs.scan(line)[1] is None, bad
+
+
+def test_scan_seq_as_the_last_field():
+    assert runs.scan(b'{"device_id": "pulse-dev-003", "seq": 412}')[1] == 412
+
+
 def test_scan_garbage_line():
     assert runs.scan(b"NOT-JSON{{{[garbage line from device pulse-dev-002") == ("pulse-dev-002", None, None)
 
@@ -113,6 +129,15 @@ def test_second_profile_while_device_lags_joins_newest():
     t.assign("pulse-dev-001", 9, ts(28))
     assert t.assign("pulse-dev-001", 1, ts(30))[0] == "r-2"
     assert t.assign("pulse-dev-002", 1, ts(31)) == ("r-2", None)
+
+
+def test_second_profile_during_the_first_pass_is_a_reset():
+    # the second POST /profile lands while every device has sent only seq 1
+    t = tracker()
+    t.assign("pulse-dev-001", 50, ts(5))
+    assert t.assign("pulse-dev-001", 1, ts(10))[0] == "r-1"
+    assert t.assign("pulse-dev-001", 1, ts(12))[0] == "r-2"
+    assert t.assign("pulse-dev-001", 2, ts(14)) == ("r-2", None)
 
 
 def test_device_first_seen_mid_run_gets_newest_without_mint():

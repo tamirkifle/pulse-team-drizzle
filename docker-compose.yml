@@ -207,7 +207,7 @@ services:
     depends_on:
       kafka: { condition: service_healthy }
     ports:
-      # Flink's 8081 stays free on the host for the connector's admin API.
+      # Flink's UI is on host port 8082 (container 8081).
       - "${BIND_ADDR:-127.0.0.1}:${FLINK_UI_PORT:-8082}:8081"
     environment:
       FLINK_PROPERTIES: |

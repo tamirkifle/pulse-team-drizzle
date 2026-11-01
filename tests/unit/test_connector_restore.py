@@ -3,7 +3,7 @@ A restarted connector keeps the run it was in (ING-09): it reads the last
 run_started from ingest-ledger, and starts a new run if the control record
 shows a profile change made while it was down.
 """
-import pathlib, sys
+import json, pathlib, sys
 import pytest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from conftest import load, ROOT
@@ -64,10 +64,51 @@ def test_warmup_never_triggers():
     assert conn.profile_changed_since([profile("2026-11-01T11:00:05.000Z")], None) is False
 
 
-def test_control_record_failure_is_empty(monkeypatch):
+def test_control_record_failure_is_none(monkeypatch):
+    # None, not []: "the emulator did not answer" must differ from "no entries"
     monkeypatch.setattr(conn, "EMU_HOST", "127.0.0.1")
     monkeypatch.setattr(conn, "CTRL_PORT", 1)          # nothing listens on port 1
-    assert conn.control_record(timeout=0.5) == []
+    assert conn.control_record(timeout=0.5) is None
+
+
+def test_control_record_when_up_retries_until_it_answers():
+    answers = iter([None, None, [profile("2026-11-01T11:00:05.000Z")]])
+    waits = []
+    got = conn.control_record_when_up(fetch=lambda: next(answers), wait=waits.append, every=2.0)
+    assert got == [profile("2026-11-01T11:00:05.000Z")] and waits == [2.0, 2.0]
+
+
+class FakeMsg:
+    def __init__(self, offset, value):
+        self._o, self._v = offset, value
+    def offset(self): return self._o
+    def value(self): return self._v
+    def error(self): return None
+
+
+class FakeConsumer:
+    """A broker that holds offsets 0..2 but delivers only the ones given."""
+    def __init__(self, deliver):
+        self.deliver = list(deliver)
+    def get_watermark_offsets(self, tp, timeout=None): return (0, 3)
+    def assign(self, tps): pass
+    def poll(self, timeout):
+        return self.deliver.pop(0) if self.deliver else None
+    def close(self): pass
+
+
+def test_read_ledger_returns_every_record():
+    recs = [json.dumps(started(f"r-{i}", None)).encode() for i in range(3)]
+    c = FakeConsumer([FakeMsg(i, v) for i, v in enumerate(recs)])
+    assert [r["run_id"] for r in conn.read_ledger(timeout_s=1, consumer=c)] == ["r-0", "r-1", "r-2"]
+
+
+def test_read_ledger_that_stops_short_raises():
+    # restoring from a partial ledger could pick warmup mid-run; fail instead,
+    # and let the restart policy try again
+    c = FakeConsumer([FakeMsg(0, json.dumps(started("r-0", None)).encode())])
+    with pytest.raises(RuntimeError, match="ingest-ledger"):
+        conn.read_ledger(timeout_s=0.3, consumer=c)
 
 
 def test_restore_builds_the_tracker_and_writes_restart_check(monkeypatch):
