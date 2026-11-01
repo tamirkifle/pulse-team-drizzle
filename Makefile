@@ -5,7 +5,7 @@ COMPOSE := docker compose
 help:            ## show this help
 	@grep -hE '^[a-z-]+:.*?##' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n",$$1,$$2}'
 
-up:              ## start the core stack (emulator, kafka, connector, flink, timescaledb, prometheus, grafana)
+up:              ## start the core stack and submit the thin-slice Flink job (once; FLINK_JOB= to skip)
 	$(COMPOSE) up -d --build
 	@$(MAKE) --no-print-directory ports
 

@@ -53,7 +53,9 @@ docker compose ps
 ```
 
 The long-running services should say `healthy` or `running`. `topics` and
-`flink-client` run once and exit; that is expected.
+`flink-job` run once and exit; that is expected. `flink-job` submits the processing
+job (`job/thin_slice.py`), and only if it is not already running, so running `make up`
+again is safe.
 
 ### 5. Open the live view
 
@@ -61,16 +63,16 @@ Give it about a minute after `make up` (if the page says *connection refused*, G
 change). Go to **Dashboards → Pulse → Pulse · Live view**. **Pulse · History** is in
 the same folder.
 
-`make up` does not start the processing job, so the live view stays empty until you
-start it:
+`make up` also starts the processing job, so within about a minute the live view shows
+the emulator's 10 devices as **active**, with freshness under 5 s. To check the job is
+running:
 
 ```bash
-make flink-run JOB=job/thin_slice.py
+make flink-jobs                      # prc-02-thin-slice (RUNNING)
 ```
 
-It prints `Job has been submitted` (the `WARNING: Unknown module: jdk.compiler` lines
-are harmless). Within about a minute, the live view shows the emulator's 10 devices as
-**active**, with freshness under 5 s. To check the job is running: `make flink-jobs`.
+If it is not there, `docker compose logs flink-job` says why (the
+`WARNING: Unknown module: jdk.compiler` lines are harmless).
 
 To check the dashboard on its own, without the pipeline, you can also load five sample
 devices (four active, one silent):
