@@ -1,0 +1,110 @@
+"""
+Run assignment for the connector (ING-09). Contract: docs/contracts/raw-events.md#runs
+
+A `POST /profile` (or an emulator restart) sends every device back to seq 1.
+The connector finds that in the stream, per device, and mints the run_id:
+
+  * Inside one run, a device's seq and ts rise together. A late event has
+    both lower. Only a new run makes seq fall while ts rises.
+  * A device that resets while on the newest run starts a new run (mint).
+    A device that resets while on an older run joins the newest.
+  * After a device resets, a line older than its reset line with a seq at or
+    above the reset seq is an old-run straggler: it keeps the previous run.
+    One below the reset seq is a new-run event that was held back.
+
+Pure: no Kafka, no I/O. Called once per line on the socket thread, so it uses
+byte regexes only and never parses JSON.
+"""
+import re, secrets, time
+from dataclasses import dataclass
+
+DEVICE_RE = re.compile(rb"pulse-dev-[0-9]{3,}")
+SEQ_RE = re.compile(rb'"seq":\s*([0-9]+)')
+# The schema's ts pattern: fixed width, so comparing the bytes compares times.
+TS_RE = re.compile(rb'"ts":\s*"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z)"')
+
+WARMUP = "warmup"
+
+
+def scan(line: bytes):
+    """(device, seq, ts) from the raw bytes; None for each part not readable."""
+    d, s, t = DEVICE_RE.search(line), SEQ_RE.search(line), TS_RE.search(line)
+    return (d.group().decode() if d else None,
+            int(s.group(1)) if s else None,
+            t.group(1) if t else None)
+
+
+def new_run_id(now=None):
+    """r-YYYYMMDD-HHMM-<6 hex>. The random part makes the id identify the run,
+    not its start time: two runs in the same minute still differ."""
+    now = time.time() if now is None else now
+    return time.strftime("r-%Y%m%d-%H%M-", time.gmtime(now)) + secrets.token_hex(3)
+
+
+@dataclass(frozen=True)
+class RunStart:
+    """What the connector writes to ingest-ledger as `run_started`."""
+    run_id: str
+    previous_run_id: str
+    first_ts: str | None        # emulator ts of the line that started the run
+    first_device: str | None
+    cause: str                  # "seq_reset" or "restart_check"
+
+
+class _Device:
+    __slots__ = ("run", "prev_run", "last_seq", "last_ts", "reset_seq", "reset_ts")
+
+    def __init__(self, run, seq, ts):
+        self.run, self.prev_run = run, None
+        self.last_seq, self.last_ts = seq, ts
+        self.reset_seq = self.reset_ts = None
+
+
+class RunTracker:
+    def __init__(self, run_id=WARMUP, first_ts=None, mint=new_run_id):
+        self.newest = run_id
+        self._newest_first_ts = first_ts.encode() if first_ts else None
+        self._mint = mint
+        self._devices = {}
+
+    @property
+    def newest_first_ts(self):
+        return self._newest_first_ts.decode() if self._newest_first_ts else None
+
+    def _start(self, cause, first_ts=None, first_device=None):
+        start = RunStart(run_id=self._mint(), previous_run_id=self.newest,
+                         first_ts=first_ts.decode() if first_ts else None,
+                         first_device=first_device, cause=cause)
+        self.newest, self._newest_first_ts = start.run_id, first_ts
+        return start
+
+    def force_new_run(self, cause):
+        """Start a run without a reset line (the restart check)."""
+        return self._start(cause)
+
+    def assign(self, device, seq, ts):
+        """The run for one line -> (run_id, RunStart if this line started a run)."""
+        if device is None:
+            return self.newest, None
+        st = self._devices.get(device)
+        if st is None:
+            if seq is not None and ts is not None:
+                self._devices[device] = _Device(self.newest, seq, ts)
+            return self.newest, None
+        if seq is None or ts is None:
+            return st.run, None
+        if st.reset_ts is not None and ts < st.reset_ts and seq >= st.reset_seq:
+            return st.prev_run, None            # old-run straggler
+        if seq < st.last_seq and ts > st.last_ts:
+            start = None
+            if st.run == self.newest:
+                start = self._start("seq_reset", ts, device)
+            st.prev_run, st.run = st.run, self.newest
+            st.reset_seq, st.reset_ts = seq, ts
+            st.last_seq, st.last_ts = seq, ts
+            return st.run, start
+        if seq > st.last_seq:
+            st.last_seq = seq
+        if ts > st.last_ts:
+            st.last_ts = ts
+        return st.run, None
