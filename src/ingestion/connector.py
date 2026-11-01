@@ -7,6 +7,7 @@ raw-events, unmutated, with the contract's headers, and records its own
 connection life in ingest-ledger.
 
 Contracts: docs/contracts/raw-events.md, docs/contracts/ingest-ledger.md
+Runs (ING-09): runs.py finds each run in the stream and mints its run_id.
 
 Design rules, in the order they constrain the code:
 
@@ -22,7 +23,8 @@ Design rules, in the order they constrain the code:
 
 Black-box: speaks only TCP 9000 and HTTP 9001. Never reads emulator.py.
 """
-import json, os, re, signal, socket, sys, threading, time, uuid, urllib.request
+import json, os, signal, socket, sys, threading, time, uuid, urllib.request
+from runs import DEVICE_RE, RunTracker, scan
 
 EMU_HOST  = os.getenv("EMULATOR_HOST", "localhost")
 DATA_PORT = int(os.getenv("EMULATOR_DATA_PORT", "9000"))
@@ -32,8 +34,6 @@ RAW_TOPIC = os.getenv("RAW_TOPIC", "raw-events")
 LEDGER    = os.getenv("LEDGER_TOPIC", "ingest-ledger")
 
 SOURCE_ID = os.getenv("SOURCE_ID", "emu-1")
-RUN_ID    = os.getenv("RUN_ID", "warmup")   # contracts/raw-events.md#runs: everything
-                                            # before the first run_started is warmup
 ORIGIN    = "live"                          # ING-06's replay producer sets dlq_replay
 INSTANCE  = uuid.uuid4().hex[:12]           # this process, for client.id only
 
@@ -42,7 +42,9 @@ SILENCE_S  = float(os.getenv("SILENCE_TIMEOUT_S", "15"))
 DROP_EVERY = 5.0                            # ingest-ledger holds a few records per run,
                                             # never one per event - so rate-limit drops
 
-DEVICE_RE = re.compile(rb"pulse-dev-[0-9]{3,}")
+# Which run each line belongs to (contracts/raw-events.md#runs). Everything
+# before the first run_started is warmup. main() restores it from the ledger.
+TRACKER = RunTracker()
 
 STATS = {"produced": 0, "dropped": 0, "delivery_errors": 0}
 _STOP = threading.Event()
@@ -70,10 +72,13 @@ def device_of(line: bytes):
     return m.group().decode() if m else None
 
 
-def key_and_flags(line: bytes):
+def key_for(device):
     """(key, flags) per contracts/raw-events.md#key. No id means key `unknown`."""
-    dev = device_of(line)
-    return (dev.encode(), []) if dev else (b"unknown", ["key_fallback"])
+    return (device.encode(), []) if device else (b"unknown", ["key_fallback"])
+
+
+def key_and_flags(line: bytes):
+    return key_for(device_of(line))
 
 
 def frame(buf: bytes, overlong: bool = False):
@@ -114,14 +119,15 @@ def silent_too_long(last_data_at, now, limit=None):
 def base_headers(connection_id):
     """The headers that do not change for the life of one connection."""
     return [("source_id", SOURCE_ID.encode()),
-            ("run_id", RUN_ID.encode()),
             ("connection_id", connection_id.encode()),
             ("origin", ORIGIN.encode())]
 
 
-def headers_for(base, line_no, flags=(), now=None):
-    """Per-line headers. Nullable ones are omitted, never sent empty."""
-    h = base + [("line_no", b"%d" % line_no), ("ingested_at", iso_ms(now).encode())]
+def headers_for(base, run_id, line_no, flags=(), now=None):
+    """Per-line headers. run_id is per line: a connection can span two runs.
+    Nullable ones are omitted, never sent empty."""
+    h = base + [("run_id", run_id.encode()), ("line_no", b"%d" % line_no),
+                ("ingested_at", iso_ms(now).encode())]
     if flags:
         h.append(("flags", ",".join(flags).encode()))
     return h
@@ -175,7 +181,7 @@ def send(p, topic, key, value, headers=None):
 
 
 def ledger(p, event, connection_id=None, **fields):
-    rec = {"event": event, "source_id": SOURCE_ID, "run_id": RUN_ID,
+    rec = {"event": event, "source_id": SOURCE_ID, "run_id": TRACKER.newest,
            "logged_at": iso_ms()}
     if connection_id:
         rec["connection_id"] = connection_id
@@ -193,7 +199,7 @@ def report_drops(p, now=None):
     total = STATS["dropped"]
     if total == _last_drop["total"] or now - _last_drop["at"] < DROP_EVERY:
         return False
-    rec = {"event": "producer_drops", "source_id": SOURCE_ID, "run_id": RUN_ID,
+    rec = {"event": "producer_drops", "source_id": SOURCE_ID, "run_id": TRACKER.newest,
            "logged_at": iso_ms(now), "drops_total": total}
     try:
         p.produce(LEDGER, key=SOURCE_ID.encode(), value=json.dumps(rec).encode())
@@ -202,6 +208,23 @@ def report_drops(p, now=None):
     _last_drop["at"], _last_drop["total"] = now, total
     log(f"WARNING producer queue full, dropped {total} lines so far")
     return True
+
+
+def write_run_started(p, start):
+    ledger(p, "run_started", previous_run_id=start.previous_run_id,
+           first_ts=start.first_ts, first_device=start.first_device, cause=start.cause)
+    log(f"run_started {start.run_id} (previous {start.previous_run_id}, {start.cause})")
+
+
+def handle_line(p, line, flags, base, line_no):
+    """One raw line: find its run, write run_started first if it starts one,
+    then produce it unchanged. Byte scans only; never parses JSON."""
+    device, seq, ts = scan(line)
+    run_id, start = TRACKER.assign(device, seq, ts)
+    if start:
+        write_run_started(p, start)
+    key, kflags = key_for(device)
+    send(p, RAW_TOPIC, key, line, headers_for(base, run_id, line_no, flags + kflags))
 
 
 def source_status(timeout=2.0):
@@ -215,7 +238,7 @@ def source_status(timeout=2.0):
 
 
 def run(p):
-    log(f"instance={INSTANCE} run_id={RUN_ID} -> {BOOTSTRAP} topics={RAW_TOPIC},{LEDGER}")
+    log(f"instance={INSTANCE} run_id={TRACKER.newest} -> {BOOTSTRAP} topics={RAW_TOPIC},{LEDGER}")
     st = source_status()
     ledger(p, "connector_started", bootstrap=BOOTSTRAP,
            **{k: st[k] for k in ("profile", "seed", "device_count") if k in st})
@@ -242,10 +265,8 @@ def run(p):
                     buf += chunk
                     lines, buf, overlong = frame(buf, overlong)
                     for line, flags in lines:
-                        key, kflags = key_and_flags(line)
                         line_no += 1
-                        send(p, RAW_TOPIC, key, line,
-                             headers_for(base, line_no, flags + kflags))
+                        handle_line(p, line, flags, base, line_no)
                     if STATS["dropped"]:
                         report_drops(p)
                 except socket.timeout:
@@ -260,10 +281,8 @@ def run(p):
             tail = buf[:-1] if buf.endswith(b"\r") else buf
             if tail and base:
                 # a half line is still data the emulator will never resend
-                key, kflags = key_and_flags(tail)
                 line_no += 1
-                send(p, RAW_TOPIC, key, tail,
-                     headers_for(base, line_no, ["cut_at_disconnect"] + kflags))
+                handle_line(p, tail, ["cut_at_disconnect"], base, line_no)
             ledger(p, "stream_disconnected", connection_id=conn_id,
                    reason=str(e), disconnected_at=iso_ms())
             _STOP.wait(2)

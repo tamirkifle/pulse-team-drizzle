@@ -105,7 +105,7 @@ def test_a_ledger_record_carries_the_contract_fields():
     rec = json.loads(p.sent[0]["value"])
     assert rec["event"] == "stream_connected"
     assert rec["source_id"] == conn.SOURCE_ID
-    assert rec["run_id"] == conn.RUN_ID
+    assert rec["run_id"] == conn.TRACKER.newest
     assert rec["connection_id"] == "c-0001"
     assert "logged_at" in rec and "ts" not in rec
     assert p.sent[0]["key"] == conn.SOURCE_ID.encode()
