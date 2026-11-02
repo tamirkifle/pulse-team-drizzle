@@ -12,7 +12,7 @@
 # Memory ceilings are deliberate. Docker Desktop allocates its own limit,
 # separate from host RAM (check: docker info --format '{{.MemTotal}}').
 # Measured 2026-10-09 on an 8 GB laptop: Docker had only 3.83 GB to give.
-# The default profile's ceilings add up to about 5.1 GB; actual use must stay
+# The default profile's ceilings add up to about 5.2 GB; actual use must stay
 # under 3.5 GB (ADR-0008). Check with `make mem`.
 
 name: pulse
@@ -131,6 +131,26 @@ services:
     networks: [pulse]
     mem_limit: 256m
     restart: "no"
+
+  # Consumer lag per group for Prometheus (REL-03, metrics contract v1). The broker's
+  # JMX has no per-group lag, so this reads each group's committed offsets instead.
+  # Flink commits only on a checkpoint, so its lag moves in steps of up to one checkpoint.
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.10.0      # multi-arch
+    container_name: pulse-kafka-exporter
+    command: ["--kafka.server=kafka:9092", "--kafka.version=3.9.0"]
+    depends_on:
+      kafka: { condition: service_healthy }
+    networks: [pulse]
+    mem_limit: 64m
+    cpus: 0.25
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9308/healthz >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
 
   # ------------------------------------------------------------- ingestion
   # Reads the TCP stream and produces raw lines to raw-events. Does no parsing
@@ -280,6 +300,8 @@ services:
         jobmanager.memory.jvm-metaspace.size: 128m
         jobmanager.memory.jvm-overhead.min: 64m
         state.checkpoints.dir: file:///opt/flink/checkpoints
+        metrics.reporter.prom.factory.class: org.apache.flink.metrics.prometheus.PrometheusReporterFactory
+        metrics.reporter.prom.port: 9249
     volumes:
       - flink-checkpoints:/opt/flink/checkpoints
     networks: [pulse]
@@ -309,6 +331,8 @@ services:
         taskmanager.memory.jvm-overhead.min: 128m
         taskmanager.memory.managed.fraction: 0.25
         state.checkpoints.dir: file:///opt/flink/checkpoints
+        metrics.reporter.prom.factory.class: org.apache.flink.metrics.prometheus.PrometheusReporterFactory
+        metrics.reporter.prom.port: 9249
     volumes:
       - flink-checkpoints:/opt/flink/checkpoints
     networks: [pulse]
@@ -408,7 +432,7 @@ services:
 
   # --------------------------------------------- serving and observability
   # Pipeline health only, kept apart from the business data (ADR-0007).
-  # Scrape targets are in infra/prometheus/prometheus.yml (REL-03 adds them).
+  # Scrape targets are in infra/prometheus/prometheus.yml (REL-03).
   prometheus:
     image: prom/prometheus:v3.5.0                # multi-arch
     container_name: pulse-prometheus

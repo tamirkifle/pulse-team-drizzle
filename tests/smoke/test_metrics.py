@@ -3,8 +3,8 @@ ING-07: Prometheus scrapes every connector and validator metric in
 docs/contracts/metrics.md (#12's "done when").
 
 Two layers, so a failure says which one broke: each container's own /metrics,
-then Prometheus scraping it (the connector and validator jobs come from REL-03,
-infra/prometheus/prometheus.yml). Skipped when the stack is not up.
+then Prometheus scraping it (the connector and validator jobs in
+infra/prometheus/prometheus.yml, REL-03). Skipped when the stack is not up.
 """
 import json, os, pathlib, subprocess, sys, time, urllib.parse, urllib.request
 import pytest
@@ -46,18 +46,6 @@ def query(promql):
         return json.loads(r.read())["data"]["result"]
 
 
-def needs_job(service):
-    """Skip the Prometheus layer when prometheus.yml has no job for the service
-    yet (REL-03, #69 adds it). The container layer still runs."""
-    try:
-        with urllib.request.urlopen(f"{PROMETHEUS}/api/v1/status/config", timeout=5) as r:
-            config = json.loads(r.read())["data"]["yaml"]
-    except OSError as e:
-        pytest.fail(f"prometheus not answering ({e})")
-    if f"job_name: {service}\n" not in config:
-        pytest.skip(f"no `{service}` job in infra/prometheus/prometheus.yml yet (REL-03, #69)")
-
-
 def until(check, tries=15, every=2):
     """Retry while Prometheus catches up (5 s scrape interval)."""
     last = None
@@ -82,7 +70,6 @@ def test_the_container_serves_its_metrics(service):
 
 @pytest.mark.parametrize("service", METRICS)
 def test_prometheus_has_the_target_up(service):
-    needs_job(service)
     def check():
         with urllib.request.urlopen(f"{PROMETHEUS}/api/v1/targets", timeout=5) as r:
             targets = json.loads(r.read())["data"]["activeTargets"]
@@ -96,7 +83,6 @@ def test_prometheus_has_the_target_up(service):
 
 @pytest.mark.parametrize("service", METRICS)
 def test_prometheus_has_every_metric_from_its_own_job_only(service):
-    needs_job(service)
     for metric in METRICS[service]:
         def check():
             jobs = {r["metric"].get("job") for r in query(f"count by (job) ({metric})")}
@@ -109,7 +95,6 @@ def test_prometheus_has_every_metric_from_its_own_job_only(service):
 
 @pytest.mark.parametrize("service", METRICS)
 def test_each_job_reports_only_its_own_stage(service):
-    needs_job(service)
     def check():
         stages = {r["metric"]["stage"]
                   for r in query(f'count by (stage) (pulse_stage_delay_seconds_bucket{{job="{service}"}})')}
