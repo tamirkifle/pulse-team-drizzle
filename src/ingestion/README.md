@@ -7,8 +7,10 @@
 records its own connection life in `ingest-ledger`
 (`docs/contracts/ingest-ledger.md`). `validator/validator.py` reads `raw-events`
 and splits it into `valid-events` and `dlq-events` — see
-[`validator/README.md`](validator/README.md). Both run from the shared `pulse-py`
-image (`Dockerfile`, ADR-0004).
+[`validator/README.md`](validator/README.md). `ingest_sink/ingest_sink.py` copies
+`dlq-events` and `ingest-ledger` into the `dlq_events` and `ingest_ledger` tables, so
+rejected lines and our own outages can be inspected in SQL. All three run from the shared
+`pulse-py` image (`Dockerfile`, ADR-0004).
 
 Three rules shape every line of it:
 
