@@ -53,13 +53,14 @@ CREATE TABLE device_state (
 
 -- ----------------------------------------------------------- quality_events
 -- Data-quality observations from Flink: late, duplicate, gap_pending, gap_closed.
+-- Insert-only; when each kind is written is in the database contract.
 CREATE TABLE quality_events (
     source_id    text        NOT NULL,
     run_id       text        NOT NULL,
     device_id    text        NOT NULL,
-    seq          integer     NOT NULL,   -- for a gap, the first missing seq
+    seq          integer     NOT NULL,   -- the seq the row is about; a gap has one row per missing seq
     kind         text        NOT NULL,
-    detected_at  timestamptz NOT NULL,
+    detected_at  timestamptz NOT NULL,   -- an event time, never the wall clock
     CONSTRAINT quality_events_key UNIQUE (source_id, run_id, device_id, seq, kind, detected_at)
 );
 SELECT create_hypertable('quality_events', by_range('detected_at', INTERVAL '1 day'));

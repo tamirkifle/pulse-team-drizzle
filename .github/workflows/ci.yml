@@ -58,7 +58,7 @@ jobs:
         run: pip install -r tests/requirements.txt -r src/ingestion/requirements.txt -r tests/requirements-flink.txt
 
       - name: Processing tests on 3.10
-        run: python -m pytest tests/unit/test_valid_event.py tests/unit/test_db_rows.py
+        run: python -m pytest tests/unit/test_valid_event.py tests/unit/test_db_rows.py tests/unit/test_quality.py
 
       # The jobs themselves have no tests, so import each one. Each keeps main() behind
       # `if __name__ == "__main__"`, so importing starts nothing.
