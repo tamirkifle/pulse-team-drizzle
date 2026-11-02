@@ -2,7 +2,8 @@
 -- sample devices in run 'sample-run', under source_id 'sample' (never mixed with emu-1).
 -- Each device cycles rest -> walk -> run -> walk every 5 minutes, so heart rate moves.
 -- telemetry_1m picks the rows up on its own (real-time aggregation).
--- Remove them afterwards with:
+-- Run it once. ts comes from now(), so a second run adds a second copy instead of
+-- hitting the unique key: run the DELETE below first. Remove the rows with:
 --   DELETE FROM telemetry WHERE source_id = 'sample';
 -- Run: docker exec -i pulse-timescaledb psql -U pulse -d pulse < src/storage-serving/timescaledb/checks/sample_run.sql
 \set ON_ERROR_STOP on
@@ -27,5 +28,6 @@ SELECT 'sample', 'sample-run', format('pulse-dev-9%s', lpad(d::text, 2, '0')), s
 FROM base
 ON CONFLICT ON CONSTRAINT telemetry_identity DO NOTHING;
 
-SELECT count(*) AS minutes, count(DISTINCT device_id) AS devices
+-- telemetry_1m has one row per minute, device and activity
+SELECT count(*) AS rows, count(DISTINCT bucket) AS minutes, count(DISTINCT device_id) AS devices
 FROM telemetry_1m WHERE run_id = 'sample-run';
