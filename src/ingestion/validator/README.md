@@ -49,7 +49,6 @@ KAFKA_BOOTSTRAP=localhost:29092 python src/ingestion/validator/validator.py
 | Missing | Why | Lands in |
 |---|---|---|
 | The alias map (`aliases.json`, `aliases_applied`, `contract_version` suffix `+a<n>`) | It applies only to `origin=dlq_replay`, and nothing can produce a replayed line yet | ING-06 |
-| `/metrics` | Needs Prometheus in Compose | ING-07, after REL-02/REL-03 |
 | Writing the DLQ to Postgres | Needs TimescaleDB | ING-05, after STO-01 |
 
 `aliases_applied` is therefore always `null`, and ING-04's row in

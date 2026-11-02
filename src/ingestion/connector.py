@@ -8,6 +8,7 @@ connection life in ingest-ledger.
 
 Contracts: docs/contracts/raw-events.md, docs/contracts/ingest-ledger.md
 Runs (ING-09): runs.py finds each run in the stream and mints its run_id.
+Metrics (ING-07): docs/contracts/metrics.md, served on :8000/metrics.
 
 Design rules, in the order they constrain the code:
 
@@ -24,6 +25,8 @@ Design rules, in the order they constrain the code:
 Black-box: speaks only TCP 9000 and HTTP 9001. Never reads emulator.py.
 """
 import json, os, signal, socket, sys, threading, time, uuid, urllib.request
+from prometheus_client import Counter, Gauge
+from pulse_metrics import delay_histogram, observe_delay, registry, serve
 from runs import DEVICE_RE, RunTracker, scan
 
 EMU_HOST  = os.getenv("EMULATOR_HOST", "localhost")
@@ -49,6 +52,20 @@ TRACKER = RunTracker()
 STATS = {"produced": 0, "dropped": 0, "delivery_errors": 0}
 _STOP = threading.Event()
 _last_drop = {"at": 0.0, "total": 0}
+
+# contracts/metrics.md. Every label value exists from the start, so a panel
+# shows 0 rather than No data. evicted needs the /status watchdog (ING-03).
+REASONS   = ("evicted", "silent", "source_closed", "source_stopped", "error")
+REG       = registry()
+LINES     = Counter("pulse_connector_lines", "Lines read from the source socket", registry=REG)
+CONNECTED = Gauge("pulse_connector_connected", "1 while connected to the source", registry=REG)
+RECONNECTS = Counter("pulse_connector_reconnects", "Lost source connections, by reason",
+                     ["reason"], registry=REG)
+DROPS     = Counter("pulse_connector_producer_drops", "Lines dropped on a full producer queue",
+                    registry=REG)
+INGEST_DELAY = delay_histogram(REG, "ingest")      # ingested_at - ts
+for _r in REASONS:
+    RECONNECTS.labels(reason=_r)
 
 
 def log(*a):
@@ -119,6 +136,13 @@ def base_headers(connection_id):
             ("origin", ORIGIN.encode())]
 
 
+class Disconnect(ConnectionError):
+    """A lost connection whose metrics reason is known where it is raised."""
+    def __init__(self, message, reason):
+        super().__init__(message)
+        self.reason = reason
+
+
 def headers_for(base, run_id, line_no, flags=(), now=None):
     """Per-line headers. run_id is per line: a connection can span two runs.
     Nullable ones are omitted, never sent empty."""
@@ -155,6 +179,12 @@ def producer():
     sys.exit("could not reach Kafka at " + BOOTSTRAP)
 
 
+def _dropped():
+    """Every drop site counts here, so the metric always equals drops_total."""
+    STATS["dropped"] += 1
+    DROPS.inc()
+
+
 def send(p, topic, key, value, headers=None):
     """Produce without ever blocking the socket thread."""
     if not isinstance(value, bytes):
@@ -168,7 +198,7 @@ def send(p, topic, key, value, headers=None):
         try:
             p.produce(topic, key=key, value=value, headers=headers)
         except BufferError:
-            STATS["dropped"] += 1
+            _dropped()
             p.poll(0)
             return False
     STATS["produced"] += 1
@@ -231,7 +261,7 @@ def write_run_started(p, start):
         p.poll(0)
         log(f"run_started {start.run_id} (previous {start.previous_run_id}, {start.cause})")
         return True
-    STATS["dropped"] += 1
+    _dropped()
     log(f"ERROR run_started {start.run_id} dropped: producer queue full for "
         f"{BOUNDARY_TRIES * BOUNDARY_WAIT:g}s; a restart would restore {start.previous_run_id}")
     return False
@@ -245,7 +275,10 @@ def handle_line(p, line, flags, base, line_no):
     if start:
         write_run_started(p, start)
     key, kflags = key_for(device)
-    send(p, RAW_TOPIC, key, line, headers_for(base, run_id, line_no, flags + kflags))
+    now = time.time()                   # one clock read for the header and the delay
+    send(p, RAW_TOPIC, key, line, headers_for(base, run_id, line_no, flags + kflags, now))
+    if ts:
+        observe_delay(INGEST_DELAY, now, ts)
 
 
 def source_status(timeout=2.0):
@@ -256,6 +289,22 @@ def source_status(timeout=2.0):
             return json.load(r)
     except Exception:
         return {}
+
+
+def disconnect_reason(e, status=None):
+    """The metrics `reason` for a lost connection. A POST /stop closes our socket
+    like any server close, so /status decides source_stopped. Called after the
+    connection is gone, never on the read path."""
+    if isinstance(e, Disconnect):
+        reason = e.reason
+    elif isinstance(e, (ConnectionResetError, BrokenPipeError)):
+        reason = "source_closed"
+    else:
+        reason = "error"
+    # 0.5 s, not source_status's 2 s: this delays the reconnect, and a SIGTERM in it
+    # eats into the 5 + 2 s flush that main() fits inside Compose's stop grace
+    st = status() if status else source_status(timeout=0.5)
+    return "source_stopped" if st.get("running") is False else reason
 
 
 def last_run_started(records, source_id):
@@ -391,6 +440,7 @@ def run(p, restart_check_ts=None):
             conn_id = f"c-{INSTANCE[:8]}-{connections:04d}"  # INSTANCE prefix: dlq_id stays
                                             # unique across restarts, since `connections` resets to 0 each process
             base = base_headers(conn_id)
+            CONNECTED.set(1)
             log(f"connected to {EMU_HOST}:{DATA_PORT} as {conn_id}")
             ledger(p, "stream_connected", connection_id=conn_id)
             last = time.time()
@@ -398,10 +448,12 @@ def run(p, restart_check_ts=None):
                 try:
                     chunk = s.recv(1 << 16)
                     if not chunk:
-                        raise ConnectionError("socket closed by server")
+                        raise Disconnect("socket closed by server", "source_closed")
                     last = time.time()
                     buf += chunk
                     lines, buf, overlong = frame(buf, overlong)
+                    if lines:
+                        LINES.inc(len(lines))
                     for line, flags in lines:
                         line_no += 1
                         handle_line(p, line, flags, base, line_no)
@@ -411,8 +463,9 @@ def run(p, restart_check_ts=None):
                     # Silent eviction: socket open, no bytes. Treat a long gap as
                     # a disconnect and reconnect, rather than waiting forever.
                     if silent_too_long(last, time.time()):
-                        raise ConnectionError(f"no data for {SILENCE_S:g}s - likely evicted")
+                        raise Disconnect(f"no data for {SILENCE_S:g}s - likely evicted", "silent")
         except Exception as e:
+            CONNECTED.set(0)
             if _STOP.is_set():
                 break
             log(f"disconnected: {e}")
@@ -420,11 +473,16 @@ def run(p, restart_check_ts=None):
             if tail and base:
                 # a half line is still data the emulator will never resend
                 line_no += 1
+                LINES.inc()
                 handle_line(p, tail, ["cut_at_disconnect"], base, line_no)
             ledger(p, "stream_disconnected", connection_id=conn_id,
                    reason=str(e), disconnected_at=iso_ms())
+            if base:                    # a refused connect is not a lost connection; counted
+                                        # after the ledger, so /status cannot delay disconnected_at
+                RECONNECTS.labels(reason=disconnect_reason(e)).inc()
             _STOP.wait(2)
         finally:
+            CONNECTED.set(0)            # also on SIGTERM, which leaves the loop without an exception
             if s is not None:
                 try: s.close()
                 except Exception: pass
@@ -439,6 +497,7 @@ def main():
     # collection time and must not have their own handlers replaced
     signal.signal(signal.SIGTERM, _on_signal)
     signal.signal(signal.SIGINT, _on_signal)
+    serve(REG)                          # first: /metrics answers while Kafka and the emulator come up
     p = producer()
     restart_check_ts = restore_run(read_ledger(), control_record_when_up())
     try:

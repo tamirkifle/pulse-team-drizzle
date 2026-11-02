@@ -6,3 +6,5 @@
 #   2. the connector must never fall behind, or the emulator silently evicts it
 confluent-kafka==2.6.1
 jsonschema==4.23.0
+# /metrics on every service (ING-07, docs/contracts/metrics.md)
+prometheus_client==0.21.0

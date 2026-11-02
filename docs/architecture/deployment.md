@@ -16,9 +16,9 @@ The Compose project is named `pulse`. All services share one bridge network,
 | `emulator` | `pulse-emulator:v1` (built from the vendored `emulator/`) | default | 9000:9000 (data), 9001:9001 (control) | — | 256 MB | `GET /status` | exists |
 | `kafka` | `apache/kafka:3.9.0` (KRaft) | default | 29092:29092 (host clients); containers use `kafka:9092` | — | 1 GB (heap 512 MB) | `kafka-broker-api-versions.sh` | exists |
 | `topics` | `apache/kafka:3.9.0` (one-shot) | default | — | kafka healthy | 256 MB | runs once, then exits | exists |
-| `connector` | `pulse-py:dev` | default | — | emulator healthy, topics done | 256 MB, 1 CPU | not yet | exists (ING-02, ING-08) |
+| `connector` | `pulse-py:dev` | default | — | emulator healthy, topics done | 256 MB, 1 CPU | `/metrics` answers | exists (ING-02, ING-08, ING-07) |
 | `console` | `pulse-console:dev` | `tools` | 8080:8080 | emulator healthy | 256 MB | — | exists |
-| `validator` | `pulse-py:dev` (same image as the connector) | default | — | kafka healthy, topics done | 256 MB | not yet (`/metrics` is ING-07) | exists (ING-04) |
+| `validator` | `pulse-py:dev` (same image as the connector) | default | — | kafka healthy, topics done | 256 MB | `/metrics` answers | exists (ING-04, ING-07) |
 | `ingest-sink` | `pulse-py:dev` | default | — | kafka, timescaledb healthy | 256 MB (target) | `/metrics` answers | planned |
 | `flink-jobmanager` | `pulse-flink:1.20.0` (built from `infra/flink/`: `flink:1.20.0-java17` + PyFlink + Kafka connector 3.3.0-1.20) | default | 8082:8081 (Flink UI) | kafka healthy | 896 MB (Flink `process.size` 512 MB) | REST `/overview` | exists (REL-02) |
 | `flink-taskmanager` | `pulse-flink:1.20.0` (same image), 2 slots | default | — | flink-jobmanager healthy | 1.25 GB (Flink `process.size` 1 GB) | registered with the JobManager | exists (REL-02) |
@@ -123,5 +123,3 @@ shared by the JobManager and the TaskManager, so a killed TaskManager (F2) can r
 - **Image versions** for Spark (REL-05) and the Kafka consumer-lag exporter (REL-03)
   need to be pinned, and each must be multi-arch, because the team has both Apple
   Silicon and x86 laptops. Flink, TimescaleDB, Prometheus and Grafana are pinned above.
-- **Connector healthcheck.** Does the connector expose `/metrics` (and a health
-  endpoint), and on which port?

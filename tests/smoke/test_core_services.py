@@ -20,10 +20,10 @@ pytestmark = [
                        reason="stack is not running - `make up` first"),
 ]
 
-# Every default-profile service with a healthcheck. The connector has none yet
-# (deployment.md, open question), so it only has to be running.
-HEALTHY = {"emulator", "kafka", "flink-jobmanager", "flink-taskmanager",
-           "timescaledb", "prometheus", "grafana"}
+# Every default-profile service with a healthcheck. The connector and validator
+# are healthy when their /metrics answers (ING-07).
+HEALTHY = {"emulator", "kafka", "connector", "validator", "flink-jobmanager",
+           "flink-taskmanager", "timescaledb", "prometheus", "grafana"}
 
 
 def services():
