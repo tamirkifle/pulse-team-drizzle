@@ -541,8 +541,8 @@
     {
       "id": 8,
       "type": "timeseries",
-      "title": "Consumer lag",
-      "description": "Messages each consumer group is behind, from kafka-exporter. F2 turns this red, together with freshness. The red line is 750 messages, about 5 s of events at soak-200 (about 143 events/s).",
+      "title": "Consumer lag (30 s floor)",
+      "description": "The lowest lag of each consumer group over the last 30 s, from kafka-exporter. Flink commits its offsets only at a checkpoint (every 10 s), so its raw lag climbs and drops back in a sawtooth even when healthy; the 30 s floor stays low then, and grows only when a reader stops keeping up. F2 turns this red. The red line is 750 messages, about 5 s of events at soak-200.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -561,7 +561,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum by (consumergroup) (kafka_consumergroup_lag >= 0)",
+          "expr": "sum by (consumergroup) (min_over_time((kafka_consumergroup_lag >= 0)[30s:5s]))",
           "legendFormat": "{{consumergroup}}",
           "range": true,
           "instant": false
