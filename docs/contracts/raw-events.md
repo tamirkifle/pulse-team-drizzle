@@ -1,6 +1,6 @@
 # Contract: raw-events
 
-**Version:** v1 · Settled by Chih-Liang Wang (2026-10-20), reviewed by Processing in X-02 (#38)
+**Version:** v1.1 · 2026-11-01: the connector finds runs in the stream and mints `run_id` (ING-09, [L-runs-detected](../decisions/log.md)). v1 settled by Chih-Liang Wang (2026-10-20), reviewed by Processing in X-02 (#38)
 **Producer:** Ingestion (connector; DLQ replay is a second producer) · **Consumer:** Ingestion (validator)
 **Decided by:** [ADR-0001](../decisions/adr/0001-ingest-boundary.md), [ADR-0005](../decisions/adr/0005-event-log.md), [L-keys](../decisions/log.md) (Draft)
 
@@ -59,7 +59,7 @@ A normal line:
 
 ```text
 key:     pulse-dev-003
-headers: source_id=emu-1 run_id=r-20261015-180000 connection_id=c-3f9a21bc-0001 line_no=5821
+headers: source_id=emu-1 run_id=r-20261015-1800-3f9a21 connection_id=c-3f9a21bc-0001 line_no=5821
          ingested_at=2026-10-15T18:02:11.204Z origin=live
 value:   {"device_id": "pulse-dev-003", "ts": "2026-10-15T18:02:11.201Z", "seq": 412, "heart_rate_bpm": 130.9, "spo2_pct": 96.6, "steps_cumulative": 14117, "skin_temp_c": 35.9, "battery_pct": 60.3, "activity": "run"}
 ```
@@ -68,7 +68,7 @@ A garbage line (it still carries a device id as text):
 
 ```text
 key:     pulse-dev-002
-headers: source_id=emu-1 run_id=r-20261015-180000 connection_id=c-3f9a21bc-0001 line_no=5822
+headers: source_id=emu-1 run_id=r-20261015-1800-3f9a21 connection_id=c-3f9a21bc-0001 line_no=5822
          ingested_at=2026-10-15T18:02:11.209Z origin=live
 value:   NOT-JSON{{{[garbage line from device pulse-dev-002
 ```
@@ -91,32 +91,63 @@ value:   {"device_i
 
 ## Runs
 
-Every `POST /profile` starts a new run, and the run needs its own
-`run_id`, or a new run's seq 1… would collide with the old run's rows.
+Every `POST /profile` starts a new run, and so does an emulator restart: both send
+every device back to seq 1. The run needs its own `run_id`, or a new run's seq 1…
+would collide with the old run's rows.
 
-1. **One command starts a run.** `pulsectl run start --profile soak-200`:
-   - mints `run_id` (`r-YYYYMMDD-HHMMSS`)
-   - announces it to the connector (`POST /run` on the connector's admin API)
-   - calls the emulator's `POST /profile`
+**The connector finds each run in the stream.** Inside one run, a device's `seq` and
+`ts` rise together; a late event has both lower. Only a new run makes `seq` fall
+(or repeat) while `ts` rises. The connector reads `device_id`, `seq` and `ts` with byte scans (no
+JSON parse) and decides each line's run per device, in this order:
 
-   Nobody calls `POST /profile` directly.
-2. **The connector writes `run_started`** to the ingest ledger, with `run_id` and
-   `previous_run_id`.
-3. **Each device switches to the new run on its own seq reset.** After `run_started`,
-   a device's lines keep the previous `run_id` until that device sends a line whose
-   byte-scanned `seq` is lower than its last seen seq *and* ≤ 3. From that line on,
-   the device uses the new `run_id`. So old-run stragglers keep their own run. A late
-   old-run event has a lower seq too, but it is above 3 once the run is under way.
-4. **Lines with no readable device or seq** get the newest `run_id`.
-5. **Before the first `run_started`,** `run_id` is `warmup`. Those events are outcome
-   O6.
+| The line | `run_id` |
+|---|---|
+| No readable device | The newest run |
+| A device seen for the first time | The newest run |
+| No readable `seq` or `ts` (a `seq` must be an integer followed by `,` or `}`, so a line cut inside its `seq` is unreadable; a `ts` must match the schema's pattern) | The device's current run |
+| `ts` older than the device's reset line, `seq` at or above the reset line's | The device's previous run: an old-run straggler |
+| `seq` at or below the highest `seq` seen for the device **and** `ts` newer than the newest `ts` seen for it (only a line whose `ts` is at or after the newest raises them, so a late event or an old-run straggler changes neither) | **A reset.** The device was on the newest run: the connector mints a new run and writes `run_started`. It was on an older run: it joins the newest. |
+| Anything else | The device's current run |
+
+- **`run_id`** is `r-YYYYMMDD-HHMM-<6 hex>` (UTC, the connector's clock), for
+  example `r-20261101-1711-a7f3c2`. The random part makes the id name the run, not
+  its start time. Before the first run, `run_id` is `warmup`: those events are
+  outcome O6.
+- **A late event of the new run** that arrives after a later new-run line started
+  the run (its `seq` is below the reset line's) stays in the new run.
+- **`run_started`** is written to the ingest ledger before the first line of the new
+  run ([ingest-ledger](ingest-ledger.md)).
+- **Starting a run:** `pulsectl run start --profile soak-200` (or
+  `make run-start PROFILE=soak-200`) calls `POST /profile`, waits for `run_started`
+  and prints the `run_id`. A direct `POST /profile` is found the same way.
+- **On restart** the connector reads the last `run_started` of its `source_id` from
+  the ingest ledger and continues that run. If the control record holds a `profile`
+  entry newer than that run's `first_ts`, it starts a new run with
+  `cause = restart_check`.
+
+**Limits.**
+
+- A device that is silent (a dropout) across a profile change, in a run so short
+  that its new-run `seq` passes its old one before it is heard again, is not seen to
+  reset.
+- Stragglers are kept for the previous run only. Late events arrive within 10 s
+  ([emulator behaviour](../emulator-behaviour.md)), so this needs two profile
+  changes within 10 s to matter.
+- A profile change made while the connector is down, before any run was started,
+  is not found: the emulator logs a `profile` entry at its own launch too.
+  `pulsectl run start` exits 1 when no `run_started` arrives.
+- After a connector restart, an old-run late event that is a device's first line
+  sets that device's baseline, so its next new-run line reads as a reset and starts
+  an extra run. It needs a restart within 10 s of a profile change.
+- The restore reads `ingest-ledger`, which keeps 24 h. A connector restart more than
+  24 h after the run's `run_started` restores `warmup`.
 
 ## Settled (was open in v0)
 
-- **The per-device switch rule.** Confirmed by Chih-Liang Wang: `≤ 3` stands, with
-  no implementation evidence yet to contradict it — ING-09 is where `POST /run`
-  and the switch logic actually get built, and it is the implementer's job to
-  flag it back here if `≤ 3` races the first new-run lines in practice.
+- **The per-device switch rule.** v1 switched a device on a `seq` lower than its
+  last *and* ≤ 3, after an announced run. ING-09 measured it on the emulator and
+  replaced it in v1.1 (see [Runs](#runs)): old-run late events arrive after their
+  device's reset, and new-run late events with `seq` 1 pass the `≤ 3` test.
 - **The silence threshold**: **15 s**, matching the connector's
   `SILENCE_TIMEOUT_S` default. Longer than one pass at `normal-10`, shorter than
   the eviction time.

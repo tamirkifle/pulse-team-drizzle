@@ -19,7 +19,8 @@ It resets **every device's `seq` to 1**, even when the preset is unchanged.
 A reconciliation spanning that point sees all devices jump backwards, which reads
 as mass duplication. Measured 2026-10-09: seq went 9 → 2 on an identical preset.
 
-Start the run with `/profile` deliberately, as the run boundary, then leave it alone.
+Start the run deliberately with `make run-start PROFILE=soak-200`, which calls `/profile` and prints
+the new `run_id` ([runs](contracts/raw-events.md#runs)), then leave it alone.
 
 ### 3. Confirm the ports are free
 A stale Docker container will hold 9000/9001 and silently shadow a fresh

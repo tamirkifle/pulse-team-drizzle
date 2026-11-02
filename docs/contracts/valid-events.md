@@ -73,7 +73,7 @@ changes, the ranges change with it, and so does `contract_version`.
 {"device_id": "pulse-dev-003", "ts": "2026-10-15T18:02:11.201Z", "seq": 412,
  "heart_rate_bpm": 130.9, "spo2_pct": 96.6, "steps_cumulative": 14117, "skin_temp_c": 35.9,
  "battery_pct": 60.3, "activity": "run",
- "source_id": "emu-1", "run_id": "r-20261015-180000", "connection_id": "c-3f9a21bc-0001", "line_no": 5821,
+ "source_id": "emu-1", "run_id": "r-20261015-1800-3f9a21", "connection_id": "c-3f9a21bc-0001", "line_no": 5821,
  "ingested_at": "2026-10-15T18:02:11.204Z", "origin": "live", "replay_of": null,
  "validated_at": "2026-10-15T18:02:11.209Z", "contract_version": "4346cc5e5b88", "aliases_applied": null}
 ```

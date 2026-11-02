@@ -33,7 +33,7 @@ Example of a normal line:
 | Endpoint | We use it for | Our rule |
 |---|---|---|
 | `GET /status` | The watchdog: `connected_clients`, `running`, `events_emitted`, `late_buffered`, `silenced_devices` | Poll once per second. Do not trust `active_failures`, because it never clears for `late` and `corrupt`. |
-| `POST /profile` | Starting a run (`{"preset": "soak-200"}`) | Call it once, at the run start. It resets every device to seq 1. Never call it mid-run. |
+| `POST /profile` | Starting a run (`{"preset": "soak-200"}`) | Through `pulsectl run start`, which prints the new `run_id`. It resets every device to seq 1, and the connector finds the new run from that ([raw-events](raw-events.md#runs)). Never call it mid-run. |
 | `POST /reset` | Clearing injected failures before a measured run | Run it before every measured run ([runbook](../runbook.md)) |
 | `POST /inject` | Failure scenarios (`dropout`, `corrupt`, `late`, `schema-change`, `combined`) | Only from test scripts. Each call returns an `anomaly_id`. |
 | `GET /control-record?limit=N` | The ground truth for reconciliation | Classify by event content and match by (device, seq). Window times are approximate. |
