@@ -1,5 +1,7 @@
 # Data dictionary
 
+**Version:** v1 · 2026-10-29 ([L-contracts-v1](../decisions/log.md))
+
 This is every field name used at every layer of Pulse: Kafka headers, message
 values, ledger events, database columns and metric labels. The other contracts use
 only names from this file. To add a name, add it here first, in the same PR, with a
@@ -35,8 +37,11 @@ only adds lineage.
 | `battery_pct` | number | % | no | emulator | TCP line | Range 5–100 |
 | `activity` | string | — | no | emulator | TCP line | `rest`, `walk` or `run` |
 | `source_id` | string | — | no | connector | `raw-events` header | The emulator instance. `emu-1` for our single emulator. |
-| `run_id` | string | — | no | connector | `raw-events` header | Identifies one run, which starts with `POST /profile`. Minted by `pulsectl run start` (`r-YYYYMMDD-HHMMSS`); `warmup` before the first run ([raw-events](raw-events.md#runs)). |
+| `run_id` | string | — | no | connector | `raw-events` header | Identifies one run, which starts with `POST /profile` or an emulator restart. Minted by the connector when it finds the run (`r-YYYYMMDD-HHMM-<6 hex>`); `warmup` before the first run ([raw-events](raw-events.md#runs)). |
 | `previous_run_id` | string | — | yes | connector | `ingest-ledger` | The run that a `run_started` event ends |
+| `first_ts` | string (timestamp) | UTC | yes | connector | `ingest-ledger` | On `run_started`: the emulator `ts` of the line that started the run, or of the control-record `profile` entry when `cause` is `restart_check` |
+| `first_device` | string | — | yes | connector | `ingest-ledger` | On `run_started`: the device whose reset started the run. `null` for `restart_check`. |
+| `cause` | string | — | yes | connector | `ingest-ledger` | On `run_started`: `seq_reset` (found in the stream) or `restart_check` (a profile change while the connector was down) |
 | `connection_id` | string | — | no | connector | `raw-events` header | One TCP connection to the emulator, for example `c-0007` |
 | `line_no` | integer | — | no | connector | `raw-events` header | Position of the line within its connection, from 1. Gives arrival order. |
 | `ingested_at` | string (ISO-8601) | UTC | no | connector | `raw-events` header | When the connector framed the complete line |
@@ -88,7 +93,7 @@ only adds lineage.
 | `recorded_at` | string (timestamp) | UTC | no | emulator | `control_record` table | The control-record entry's own timestamp (the emulator's clock) |
 | `record_kind` | string | — | no | emulator | `control_record` table | `lifecycle`, `control` or `anomaly` |
 | `scenario` | string | — | yes | emulator | `control_record` table | The injected scenario |
-| `anomaly_id` | string | — | yes | emulator | `control_record` table | The id an inject call returns, for example `a-0007` |
+| `anomaly_id` | string | — | no | emulator | `control_record` table | The entry's id, for example `a-0007`. Every entry has one, lifecycle and control entries too |
 | `details` | object | — | no | emulator | `control_record` table | The entry's details, including `first_missing_seq`, `last_missing_seq` and `seq_replaced` |
 | `coverage` | string | — | yes | reconciliation | `control_record` table | `seen`, or `not_seen` when an anomaly was injected while we were not connected |
 | `result` | string | — | no | validator | metric label | `valid` or `dlq` |
@@ -118,7 +123,7 @@ only adds lineage.
 | `unknown_field` | A field not in the schema is present (for example `hr_bpm`) |
 | `wrong_type` | A field has the wrong type |
 | `out_of_range` | A value is outside the schema's range |
-| `bad_pattern` | A string does not match its pattern (for example `device_id` or `ts`) |
+| `bad_pattern` | A string does not match its pattern (for example `device_id` or `ts`), or is not one of its allowed values (`activity`) |
 
 **`outcome`** ([ADR-0002](../decisions/adr/0002-correctness-model.md))
 

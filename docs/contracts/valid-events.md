@@ -1,6 +1,6 @@
 # Contract: valid-events
 
-**Version:** v0 · Proposed starting point (2026-10-15)
+**Version:** v1 · 2026-10-29 (open questions settled, see [Decisions](#decisions-v1) and [L-contracts-v1](../decisions/log.md))
 **Producer:** Ingestion (validator) · **Consumers:** Processing (Flink; Spark for the comparison slice only)
 **Decided by:** [ADR-0001](../decisions/adr/0001-ingest-boundary.md), [ADR-0004](../decisions/adr/0004-ingestion-stack.md) (Draft), [L-schema](../decisions/log.md), [L-keys](../decisions/log.md) (Draft)
 
@@ -73,17 +73,22 @@ changes, the ranges change with it, and so does `contract_version`.
 {"device_id": "pulse-dev-003", "ts": "2026-10-15T18:02:11.201Z", "seq": 412,
  "heart_rate_bpm": 130.9, "spo2_pct": 96.6, "steps_cumulative": 14117, "skin_temp_c": 35.9,
  "battery_pct": 60.3, "activity": "run",
- "source_id": "emu-1", "run_id": "r-20261015-1", "connection_id": "c-0001", "line_no": 5821,
+ "source_id": "emu-1", "run_id": "r-20261015-1800-3f9a21", "connection_id": "c-3f9a21bc-0001", "line_no": 5821,
  "ingested_at": "2026-10-15T18:02:11.204Z", "origin": "live", "replay_of": null,
  "validated_at": "2026-10-15T18:02:11.209Z", "contract_version": "4346cc5e5b88", "aliases_applied": null}
 ```
 
-## Open questions
+## Decisions (v1)
 
-- **Should the validator also emit the original line,** so Flink can store it? v0
-  says no: `raw-events` already keeps it for 24 h.
-- **Is a Kafka message `CreateTime` enough for `validated_at`,** or does it stay a
-  field in the value? v0 keeps it as a field, so it survives into the database.
+The two v0 open questions, settled on 2026-10-29 ([L-contracts-v1](../decisions/log.md)):
+
+- **The original line is not copied into `valid-events`.** A line that passed is fully
+  described by its parsed fields. `raw-events` keeps every line for 24 h, and a line
+  that failed keeps its exact bytes in [dlq-events](dlq-events.md) (`raw_line`,
+  `raw_line_b64`).
+- **`validated_at` stays a field in the value,** not the Kafka `CreateTime`. Flink
+  stores it in `telemetry`, and the `validate` stage delay
+  ([metrics](metrics.md#delay-by-stage)) is computed from it.
 
 ## Changing this contract
 

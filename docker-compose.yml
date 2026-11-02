@@ -1,8 +1,8 @@
 # Pulse - Team Drizzle
 #
 #   docker compose up -d                      core: emulator, kafka, topics, connector,
-#                                             validator, flink, timescaledb, prometheus,
-#                                             grafana
+#                                             validator, ingest-sink, flink, timescaledb,
+#                                             prometheus, grafana
 #   docker compose --profile tools up -d      core + the operator console
 #   docker compose down -v                    stop and remove volumes
 #
@@ -202,6 +202,62 @@ services:
     networks: [pulse]
     mem_limit: 256m
     restart: unless-stopped
+
+  # Operator CLI (ING-09). One-shot, same image as connector:
+  #   docker compose run --rm pulsectl run start --profile soak-200
+  # or `make run-start PROFILE=soak-200`. Prints the new run_id.
+  pulsectl:
+    profiles: ["tools"]
+    build:
+      context: ./src/ingestion
+      dockerfile: Dockerfile
+    image: pulse-py:dev
+    container_name: pulse-pulsectl
+    entrypoint: ["python", "-u", "pulsectl.py"]
+    command: ["--help"]                 # harmless default for `make tools`
+    depends_on:
+      emulator: { condition: service_healthy }
+      kafka:    { condition: service_healthy }
+      topics:   { condition: service_completed_successfully }
+    environment:
+      EMULATOR_HOST: emulator
+      EMULATOR_CONTROL_PORT: "9001"
+      KAFKA_BOOTSTRAP: kafka:9092
+      LEDGER_TOPIC: ingest-ledger
+    networks: [pulse]
+    mem_limit: 128m
+    restart: "no"
+
+  # Copies dlq-events into dlq_events and ingest-ledger into ingest_ledger (ING-05).
+  # Re-reads both topics from the beginning on every start; the inserts are
+  # ON CONFLICT DO NOTHING, so that is a no-op except after `make db-reset`.
+  ingest-sink:
+    image: pulse-py:dev                # built by the connector service
+    pull_policy: never
+    container_name: pulse-ingest-sink
+    command: ["python", "-u", "ingest_sink.py"]
+    depends_on:
+      kafka:       { condition: service_healthy }
+      timescaledb: { condition: service_healthy }
+      topics:      { condition: service_completed_successfully }
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      DLQ_TOPIC: dlq-events
+      LEDGER_TOPIC: ingest-ledger
+      GROUP_ID: pulse-ingest-sink
+      PGHOST: timescaledb
+      PGDATABASE: pulse
+      PGUSER: pulse
+      PGPASSWORD: ${POSTGRES_PASSWORD:-pulse}
+    networks: [pulse]
+    mem_limit: 256m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:8000/metrics',timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
   # ------------------------------------------------------------ processing
   # Flink session cluster. The Processing pod submits its PyFlink job from the
   # flink-client container below, never from inside the JobManager:
@@ -218,7 +274,7 @@ services:
     depends_on:
       kafka: { condition: service_healthy }
     ports:
-      # Flink's 8081 stays free on the host for the connector's admin API.
+      # Flink's UI is on host port 8082 (container 8081).
       - "${BIND_ADDR:-127.0.0.1}:${FLINK_UI_PORT:-8082}:8081"
     environment:
       FLINK_PROPERTIES: |

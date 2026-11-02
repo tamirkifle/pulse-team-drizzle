@@ -43,6 +43,10 @@ counts:          ## how many messages are in each topic
 reset:           ## RULE 1 - clear injected failures before a measured run
 	@curl -s -X POST localhost:$${EMULATOR_CONTROL_PORT:-9001}/reset && echo "  failures cleared"
 
+run-start:       ## start a run: make run-start PROFILE=soak-200 (prints the new run_id)
+	@test -n "$(PROFILE)" || { echo "  usage: make run-start PROFILE=<emulator preset>"; exit 1; }
+	$(COMPOSE) run --rm pulsectl run start --profile $(PROFILE)
+
 preflight:       ## RULE 3 - confirm no stale process is holding our ports
 	@for p in $${EMULATOR_DATA_PORT:-9000} $${EMULATOR_CONTROL_PORT:-9001} $${KAFKA_PORT:-29092} \
 	         $${CONSOLE_PORT:-8080} $${FLINK_UI_PORT:-8082} $${TIMESCALEDB_PORT:-5432} \
@@ -74,6 +78,7 @@ db-reset:        ## re-apply the schema: drop ONLY the TimescaleDB volume (Kafka
 	$(COMPOSE) rm -sf timescaledb
 	docker volume rm -f pulse_timescaledb-data
 	$(COMPOSE) up -d --wait timescaledb
+	$(COMPOSE) restart ingest-sink    # it refills dlq_events and ingest_ledger from Kafka
 	@echo "  schema re-applied from src/storage-serving/timescaledb/init/"
 
 flink-run:       ## submit a PyFlink job from src/processing/: make flink-run JOB=<job>.py

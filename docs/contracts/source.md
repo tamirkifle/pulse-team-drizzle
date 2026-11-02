@@ -1,6 +1,6 @@
 # Contract: Emulator source
 
-**Version:** v0 · Proposed starting point (2026-10-15)
+**Version:** v1 · 2026-10-29 (open question settled, see [Decisions](#decisions-v1) and [L-contracts-v1](../decisions/log.md))
 **Producer:** the partner's emulator (vendored, frozen until Dec 8) · **Consumer:** Ingestion
 **Decided by:** [L-schema](../decisions/log.md), [L-emulator](../decisions/log.md), [ADR-0001](../decisions/adr/0001-ingest-boundary.md), [ADR-0002](../decisions/adr/0002-correctness-model.md)
 
@@ -33,7 +33,7 @@ Example of a normal line:
 | Endpoint | We use it for | Our rule |
 |---|---|---|
 | `GET /status` | The watchdog: `connected_clients`, `running`, `events_emitted`, `late_buffered`, `silenced_devices` | Poll once per second. Do not trust `active_failures`, because it never clears for `late` and `corrupt`. |
-| `POST /profile` | Starting a run (`{"preset": "soak-200"}`) | Call it once, at the run start. It resets every device to seq 1. Never call it mid-run. |
+| `POST /profile` | Starting a run (`{"preset": "soak-200"}`) | Through `pulsectl run start`, which prints the new `run_id`. It resets every device to seq 1, and the connector finds the new run from that ([raw-events](raw-events.md#runs)). Never call it mid-run. |
 | `POST /reset` | Clearing injected failures before a measured run | Run it before every measured run ([runbook](../runbook.md)) |
 | `POST /inject` | Failure scenarios (`dropout`, `corrupt`, `late`, `schema-change`, `combined`) | Only from test scripts. Each call returns an `anomaly_id`. |
 | `GET /control-record?limit=N` | The ground truth for reconciliation | Classify by event content and match by (device, seq). Window times are approximate. |
@@ -50,11 +50,13 @@ Example of a normal line:
   injected while nobody was connected. Reconciliation records these as
   `coverage = not_seen` in the [`control_record` table](database.md#control_record).
 
-## Open questions
+## Decisions (v1)
 
-- Which inject parameters the F1 script uses. The plan is `corrupt` with
-  `{"count": 50, "mode": "mixed"}` plus `schema-change` with defaults. Confirm this
-  in the [test plan](../test-plan.md#failure-scenarios).
+The v0 open question, settled on 2026-10-29 ([L-contracts-v1](../decisions/log.md)):
+
+- **The F1 inject parameters** are `corrupt` with `{"count": 50, "mode": "mixed"}`, plus
+  `schema-change` with its defaults (`window_s` 15), as in the
+  [test plan](../test-plan.md#failure-scenarios) (F1, T1.5, T2.8).
 
 ## Changing this contract
 
