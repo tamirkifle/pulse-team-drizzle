@@ -19,7 +19,7 @@ The Compose project is named `pulse`. All services share one bridge network,
 | `connector` | `pulse-py:dev` | default | — | emulator healthy, topics done | 256 MB, 1 CPU | not yet | exists (ING-02, ING-08) |
 | `console` | `pulse-console:dev` | `tools` | 8080:8080 | emulator healthy | 256 MB | — | exists |
 | `validator` | `pulse-py:dev` (same image as the connector) | default | — | kafka healthy, topics done | 256 MB | not yet (`/metrics` is ING-07) | exists (ING-04) |
-| `ingest-sink` | `pulse-py:dev` | default | — | kafka, timescaledb healthy | 256 MB (target) | `/metrics` answers | planned |
+| `ingest-sink` | `pulse-py:dev` (same image as the connector) | default | — | kafka, timescaledb healthy; topics done | 256 MB | `/metrics` answers | exists (ING-05) |
 | `flink-jobmanager` | `pulse-flink:1.20.0` (built from `infra/flink/`: `flink:1.20.0-java17` + PyFlink + Kafka connector 3.3.0-1.20) | default | 8082:8081 (Flink UI) | kafka healthy | 896 MB (Flink `process.size` 512 MB) | REST `/overview` | exists (REL-02) |
 | `flink-taskmanager` | `pulse-flink:1.20.0` (same image), 2 slots | default | — | flink-jobmanager healthy | 1.25 GB (Flink `process.size` 1 GB) | registered with the JobManager | exists (REL-02) |
 | `flink-client` | `pulse-flink:1.20.0` (one-shot `flink` CLI) | `tools` | — | flink-jobmanager healthy | 512 MB | runs once, then exits | exists (REL-02) |

@@ -121,7 +121,8 @@ labels those seqs.
 
 Every rejected line, so it can be inspected in SQL.
 
-- **Writer:** the ingest sink.
+- **Writer:** the ingest sink, with `ON CONFLICT (dlq_id) DO NOTHING`. Not an upsert:
+  re-reading the topic must not clear `replayed_at`.
 - **Updater:** replay sets `replayed_at`.
 - **Readers:** the health view, reconciliation and replay.
 - **Primary key:** `dlq_id`.
@@ -203,7 +204,8 @@ One outcome for every expected seq of a run ([ADR-0002](../decisions/adr/0002-co
 A copy of the `ingest-ledger` topic, kept so the health view and reconciliation can
 query it in SQL.
 
-- **Writer:** the ingest sink, which also writes `dlq_events`.
+- **Writer:** the ingest sink, which also writes `dlq_events`, with `ON CONFLICT DO NOTHING`
+  on the key.
 - **Readers:** the health view and reconciliation.
 - **Key:** `(source_id, logged_at, event)`.
 - **Hypertable** on `logged_at`, with 1-day chunks, so the retention policy applies.
