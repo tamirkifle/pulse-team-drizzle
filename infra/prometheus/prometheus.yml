@@ -1,6 +1,6 @@
 # Prometheus for pipeline health (ADR-0007). Every 5 s, per docs/contracts/metrics.md.
-# Skeleton only: Prometheus scrapes itself. REL-03 adds the connector, validator,
-# ingest sink, Flink and the Kafka consumer-lag exporter.
+# One job per source in the metrics contract (REL-03). Check them all at
+# http://localhost:9090/targets, or with `make targets`.
 global:
   scrape_interval: 5s
   evaluation_interval: 5s
@@ -9,3 +9,26 @@ scrape_configs:
   - job_name: prometheus
     static_configs:
       - targets: ["localhost:9090"]
+
+  # Consumer lag per group: kafka_consumergroup_lag
+  - job_name: kafka-exporter
+    static_configs:
+      - targets: ["kafka-exporter:9308"]
+
+  # Flink Prometheus reporter (metrics.reporter.prom.* in docker-compose.yml):
+  # busy time, backpressure, checkpoint duration, restarts
+  - job_name: flink
+    static_configs:
+      - targets: ["flink-jobmanager:9249", "flink-taskmanager:9249"]
+
+  # pulse_connector_* and pulse_validator_*, plus pulse_stage_delay_seconds.
+  # DOWN until ING-07 serves /metrics on port 8000 in both containers.
+  - job_name: connector
+    static_configs:
+      - targets: ["connector:8000"]
+  - job_name: validator
+    static_configs:
+      - targets: ["validator:8000"]
+
+  # pulse_reconciliation_unexplained comes from the reconciliation job (PRC-05),
+  # which is not in Compose yet. Add its target here when it is.
