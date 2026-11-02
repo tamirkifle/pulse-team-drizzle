@@ -1,6 +1,6 @@
 # Contract: database
 
-**Version:** v1.1 · 2026-11-01 (`quality_events` write rules, [L-quality-events](../decisions/log.md)) · v1 · 2026-10-21 (open questions settled, see [Decisions](#decisions-v1) and [L-db-v1](../decisions/log.md))
+**Version:** v1.2 · 2026-11-02 (`run_id` in the `ingest_ledger` key, [L-ledger-gaps](../decisions/log.md)) · v1.1 · 2026-11-01 (`quality_events` write rules, [L-quality-events](../decisions/log.md)) · v1 · 2026-10-21 (open questions settled, see [Decisions](#decisions-v1) and [L-db-v1](../decisions/log.md))
 **Producers:** Processing (Flink: `telemetry`, `device_state`, `quality_events`; reconciliation job: `reconciliation`, `control_record`), Ingestion (ingest sink: `dlq_events`, `ingest_ledger`) · **Consumers:** Storage & Serving (Grafana), Processing (reconciliation)
 **Decided by:** [ADR-0002](../decisions/adr/0002-correctness-model.md), [ADR-0003](../decisions/adr/0003-storage-and-freshness.md), [L-dashboard](../decisions/log.md)
 
@@ -207,7 +207,8 @@ query it in SQL.
 - **Writer:** the ingest sink, which also writes `dlq_events`, with `ON CONFLICT DO NOTHING`
   on the key.
 - **Readers:** the health view and reconciliation.
-- **Key:** `(source_id, logged_at, event)`.
+- **Key:** `(source_id, run_id, logged_at, event)`. One reconnect can write a `gap`
+  record for each of two runs in the same millisecond ([L-ledger-gaps](../decisions/log.md)).
 - **Hypertable** on `logged_at`, with 1-day chunks, so the retention policy applies.
 - **Retention:** 7 days.
 

@@ -114,7 +114,8 @@ CREATE TABLE ingest_ledger (
     logged_at      timestamptz NOT NULL,
     connection_id  text,
     payload        jsonb       NOT NULL,
-    CONSTRAINT ingest_ledger_key UNIQUE (source_id, logged_at, event)
+    -- run_id: one outage can write a `gap` record for each of two runs in the same ms
+    CONSTRAINT ingest_ledger_key UNIQUE (source_id, run_id, logged_at, event)
 );
 SELECT create_hypertable('ingest_ledger', by_range('logged_at', INTERVAL '1 day'));
 

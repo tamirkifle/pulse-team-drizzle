@@ -62,7 +62,7 @@ answers to its v0 open questions.
 | [ingest-ledger.md](ingest-ledger.md) | v1.2 · 2026-11-02 (watchdog and `gap` records) |
 | [valid-events.md](valid-events.md) | v1 · 2026-10-29 |
 | [dlq-events.md](dlq-events.md) | v1 · 2026-10-29 |
-| [database.md](database.md) | v1 · 2026-10-21, live counts changed 2026-10-29 |
+| [database.md](database.md) | v1.2 · 2026-11-02 (`run_id` in the `ingest_ledger` key) |
 | [dashboards.md](dashboards.md) | v1 · 2026-10-21, live counts changed 2026-10-29 |
 | [metrics.md](metrics.md) | v1 · 2026-10-29 |
 

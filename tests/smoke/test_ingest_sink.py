@@ -9,7 +9,7 @@ import base64, json, os, pathlib, sys, time, urllib.request, uuid
 import pytest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from conftest import port_open
+from conftest import load, port_open, ROOT
 
 CONTROL_PORT = int(os.getenv("EMULATOR_CONTROL_PORT", "9001"))
 KAFKA = os.getenv("KAFKA_BOOTSTRAP", f"localhost:{os.getenv('KAFKA_PORT', '29092')}")
@@ -93,15 +93,32 @@ def test_every_message_has_a_row_after_f1():
     assert not missing, f"{len(missing)} of {len(dlq_ids)} DLQ records have no row, e.g. {sorted(missing)[:3]}"
 
     ledger = [json.loads(v) for v in read("ingest-ledger")]
-    keys = {(r["source_id"], r["logged_at"], r["event"]) for r in ledger}
+    keys = {(r["source_id"], r["run_id"], r["logged_at"], r["event"]) for r in ledger}
     assert keys, "ingest-ledger is empty - is the connector up?"
     # Two ledger events on one key would share a row (ON CONFLICT DO NOTHING).
     assert len(keys) == len(ledger), f"{len(ledger) - len(keys)} ledger events share a key"
     missing = wait_for_rows(
-        "SELECT source_id, to_char(logged_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'), event "
+        "SELECT source_id, run_id, to_char(logged_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'), event "
         "FROM ingest_ledger", keys)
     assert not missing, f"{len(missing)} of {len(keys)} ledger records have no row, e.g. {sorted(missing)[:3]}"
     print(f"\nF1: {len(dlq_ids)} DLQ records and {len(keys)} ledger records, each with a row")
+
+
+def test_two_runs_gap_records_in_one_ms_each_keep_a_row():
+    """One reconnect can write a `gap` record for each of two runs in the same
+    millisecond (ING-03). The key has run_id, so ON CONFLICT keeps both. Runs the
+    sink's own INSERT in a transaction that is rolled back: nothing stays behind."""
+    import psycopg
+    sink = load(ROOT / "src" / "ingestion" / "ingest_sink" / "ingest_sink.py", "ingest_sink_key_smoke")
+    source = f"smoke-key-{uuid.uuid4()}"
+    rec = {"source_id": source, "event": "gap", "logged_at": "2026-11-02T10:00:00.000Z"}
+    with psycopg.connect(**PG) as conn:
+        for run in ("r-old", "r-new"):
+            conn.execute(sink.SQL["ingest_ledger"],
+                         sink.ledger_row(json.dumps(dict(rec, run_id=run)).encode()))
+        n = conn.execute("SELECT count(*) FROM ingest_ledger WHERE source_id = %s", (source,)).fetchone()[0]
+        conn.rollback()
+    assert n == 2, f"{n} of 2 gap records kept a row"
 
 
 def test_a_bad_record_does_not_stop_the_sink():
