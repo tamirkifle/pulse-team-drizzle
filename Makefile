@@ -75,6 +75,7 @@ db-reset:        ## re-apply the schema: drop ONLY the TimescaleDB volume (Kafka
 	$(COMPOSE) rm -sf timescaledb
 	docker volume rm -f pulse_timescaledb-data
 	$(COMPOSE) up -d --wait timescaledb
+	$(COMPOSE) restart ingest-sink    # it refills dlq_events and ingest_ledger from Kafka
 	@echo "  schema re-applied from src/storage-serving/timescaledb/init/"
 
 flink-run:       ## submit a PyFlink job from src/processing/: make flink-run JOB=<job>.py

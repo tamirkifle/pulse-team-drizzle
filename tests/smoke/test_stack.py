@@ -62,7 +62,7 @@ def test_raw_events_is_receiving():
 
 
 def test_valid_events_is_receiving():
-    """The validator is the only consumer in the stack: if it stops, this stops."""
+    """Only the validator writes valid-events: if it stops, this stops."""
     before = total("valid-events")
     time.sleep(5)
     assert total("valid-events") > before, "no new messages in valid-events - is the validator up?"

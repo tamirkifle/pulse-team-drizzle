@@ -22,8 +22,8 @@ pytestmark = [
 
 # Every default-profile service with a healthcheck. The connector and validator
 # are healthy when their /metrics answers (ING-07).
-HEALTHY = {"emulator", "kafka", "connector", "validator", "flink-jobmanager",
-           "flink-taskmanager", "timescaledb", "prometheus", "grafana"}
+HEALTHY = {"emulator", "kafka", "connector", "validator", "ingest-sink",
+           "flink-jobmanager", "flink-taskmanager", "timescaledb", "prometheus", "grafana"}
 
 
 def services():
