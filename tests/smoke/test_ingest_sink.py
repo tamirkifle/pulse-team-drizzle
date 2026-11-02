@@ -95,6 +95,8 @@ def test_every_message_has_a_row_after_f1():
     ledger = [json.loads(v) for v in read("ingest-ledger")]
     keys = {(r["source_id"], r["logged_at"], r["event"]) for r in ledger}
     assert keys, "ingest-ledger is empty - is the connector up?"
+    # Two ledger events on one key would share a row (ON CONFLICT DO NOTHING).
+    assert len(keys) == len(ledger), f"{len(ledger) - len(keys)} ledger events share a key"
     missing = wait_for_rows(
         "SELECT source_id, to_char(logged_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"'), event "
         "FROM ingest_ledger", keys)
@@ -123,18 +125,23 @@ def test_a_bad_record_does_not_stop_the_sink():
     nul, boolean, huge, clean = (rec(1, b'{"seq": 5\x00}'), rec(2, b'{"seq": true}', seq=True),
                                  rec(3, b'{"seq": 1099511627776}', seq=2**40), rec(4, b'{"x'))
     bad_time = rec(5, b'{"y', validated_at="not a time")    # Postgres refuses this row
+    surrogate = rec(6, b'{"device_id": "\\ud800"}', device_id="\ud800")   # cannot be UTF-8
+    wrong_type = rec(7, b'{"z', flags={"a": 1})              # psycopg cannot send a dict
     p = Producer({"bootstrap.servers": KAFKA})
     p.produce("dlq-events", key=b"pulse-dev-001", value=b"not json at all")
-    for r in (nul, boolean, huge, bad_time, clean):
+    for r in (nul, boolean, huge, bad_time, surrogate, wrong_type, clean):
         p.produce("dlq-events", key=b"pulse-dev-001", value=json.dumps(r).encode())
     assert p.flush(10) == 0
 
-    ids = [r["dlq_id"] for r in (nul, boolean, huge, clean)]
+    ids = [r["dlq_id"] for r in (nul, boolean, huge, surrogate, clean)]
     missing = wait_for_rows(f"SELECT dlq_id FROM dlq_events WHERE run_id = 'smoke-{tag}'", ids)
     assert not missing, f"no row for {sorted(missing)}: the sink stopped or skipped them"
     rows = dict(query("SELECT dlq_id, seq FROM dlq_events WHERE run_id = %s", (f"smoke-{tag}",)))
     assert rows[nul["dlq_id"]] == 5 and rows[clean["dlq_id"]] == 5
     assert rows[boolean["dlq_id"]] is None and rows[huge["dlq_id"]] is None
     assert bad_time["dlq_id"] not in rows                   # skipped; the clean one after it landed
+    assert wrong_type["dlq_id"] not in rows                 # skipped before the database
+    assert query("SELECT device_id FROM dlq_events WHERE dlq_id = %s",
+                 (surrogate["dlq_id"],)) == [("�",)]
     raw, b64 = query("SELECT raw_line, raw_line_b64 FROM dlq_events WHERE dlq_id = %s", (nul["dlq_id"],))[0]
     assert "�" in raw and base64.b64decode(b64) == b'{"seq": 5\x00}'

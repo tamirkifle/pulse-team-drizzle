@@ -107,6 +107,26 @@ def test_a_dlq_message_without_a_required_field_is_skipped(field):
         sink.dlq_row(json.dumps(rec).encode())
 
 
+@pytest.mark.parametrize("field,value", [("flags", {"a": 1}), ("connection_id", 7),
+                                         ("validated_at", 1730505600), ("raw_line", ["x"]),
+                                         ("device_id", 12)])
+def test_a_dlq_field_of_the_wrong_type_is_skipped(field, value):
+    # psycopg cannot send a dict, and a number for a timestamp fails on the server
+    rec = json.loads(dlq_message(b'{"device_id": "pulse-dev-001", "seq": 5, "hr'))
+    rec[field] = value
+    with pytest.raises(sink.Skip, match=field):
+        sink.dlq_row(json.dumps(rec).encode())
+
+
+def test_a_lone_surrogate_is_replaced():
+    # The validator keeps a parsed device_id as it is; json.loads gives back the lone
+    # surrogate, which cannot be encoded as UTF-8.
+    msg = dlq_message(b'{"device_id": "\\ud800", "seq": 3}')
+    row = as_dict(sink.dlq_row(msg))
+    for v in (row["device_id"], row["raw_line"], json.dumps(row["detail"].obj, ensure_ascii=False)):
+        v.encode("utf-8")                                   # must not raise
+
+
 # --------------------------------------------------------------- ledger rows
 
 def test_the_contract_ledger_example_becomes_a_row():
@@ -133,6 +153,15 @@ def test_a_ledger_event_without_a_key_field_is_skipped(field):
         sink.ledger_row(json.dumps(rec).encode())
 
 
+@pytest.mark.parametrize("field,value", [("event", {"a": 1}), ("logged_at", 1730505600),
+                                         ("connection_id", ["c-1"])])
+def test_a_ledger_field_of_the_wrong_type_is_skipped(field, value):
+    rec = ledger_example()
+    rec[field] = value
+    with pytest.raises(sink.Skip, match=field):
+        sink.ledger_row(json.dumps(rec).encode())
+
+
 def test_row_for_routes_by_topic():
     assert sink.row_for(sink.DLQ_TOPIC, dlq_message(b'{"x'))[0] == "dlq_events"
     assert sink.row_for(sink.LEDGER_TOPIC, json.dumps(ledger_example()).encode())[0] == "ingest_ledger"
@@ -147,18 +176,23 @@ class FakeConn:
 
 
 class Store(sink.Store):
-    """sink.Store with the SQL replaced: a row whose dlq_id starts with 'bad' fails."""
-    def __init__(self):
+    """sink.Store with the SQL replaced: a row whose key starts with 'bad' raises error."""
+    def __init__(self, error=psycopg.DataError("value out of range")):
         super().__init__(FakeConn())
-        self.written = []
+        self.written, self.error, self.calls = [], error, []
 
     def insert_many(self, table, rows):
-        if any(str(r[0]).startswith("bad") for r in rows):
-            raise psycopg.DataError("value out of range")
-        self.written += [(table, r) for r in rows]
+        self.calls.append(("many", len(rows)))
+        self._insert(table, rows)
 
     def insert_one(self, table, row):
-        self.insert_many(table, [row])
+        self.calls.append(("one", 1))
+        self._insert(table, [row])
+
+    def _insert(self, table, rows):
+        if any(str(r[0]).startswith("bad") for r in rows):
+            raise self.error
+        self.written += [(table, r) for r in rows]
 
 
 def test_a_row_the_database_rejects_is_skipped_and_the_rest_written():
@@ -172,18 +206,37 @@ def test_a_row_the_database_rejects_is_skipped_and_the_rest_written():
 def test_a_clean_batch_is_written_in_one_go():
     store = Store()
     assert store.write({"dlq_events": [("ok-1",), ("ok-2",)], "ingest_ledger": []}) == []
-    assert len(store.written) == 2
+    assert store.calls == [("many", 2)]
+
+
+@pytest.mark.parametrize("error", [ValueError("surrogates not allowed"),
+                                   psycopg.IntegrityError("null value in column")])
+def test_a_row_psycopg_cannot_send_is_also_isolated(error):
+    store = Store(error)
+    rejected = store.write({"dlq_events": [("bad-1",), ("ok-2",)], "ingest_ledger": []})
+    assert [r for _, r in store.written] == [("ok-2",)] and len(rejected) == 1
+
+
+def test_a_missing_table_is_not_treated_as_a_bad_row():
+    # UndefinedTable is a ProgrammingError: skipping rows for it would drop every one.
+    store = Store(psycopg.errors.UndefinedTable("relation \"dlq_events\" does not exist"))
+    with pytest.raises(psycopg.ProgrammingError):
+        store.write({"dlq_events": [("bad-1",)], "ingest_ledger": []})
 
 
 # ------------------------------------------------------------- the loop
 
+NOW = 1_800_000_000.0                   # a fixed "now" for the age check, in seconds
+
+
 class Msg:
-    def __init__(self, topic, value):
-        self._t, self._v = topic, value
+    def __init__(self, topic, value, age_s=1.0):
+        self._t, self._v, self._ts = topic, value, int((NOW - age_s) * 1000)
 
     def topic(self): return self._t
     def value(self): return self._v
     def error(self): return None
+    def timestamp(self): return (1, self._ts)          # TIMESTAMP_CREATE_TIME, ms
 
 
 class FakeConsumer:
@@ -197,12 +250,18 @@ class FakeConsumer:
         return None
 
     def commit(self, asynchronous=True):
+        if getattr(self, "commit_fails", 0):
+            self.commit_fails -= 1
+            self.log.append("commit failed")
+            from confluent_kafka import KafkaException
+            raise KafkaException("Broker: Unknown member")
         self.log.append("commit")
 
 
 class LoopStore:
-    def __init__(self, log, fail_times=0):
+    def __init__(self, log, fail_times=0, reject_first=0):
         self.log, self.fail_times, self.batches, self.reconnects = log, fail_times, [], 0
+        self.reject_first = reject_first
 
     def write(self, batch):
         if self.fail_times:
@@ -211,17 +270,19 @@ class LoopStore:
             raise psycopg.OperationalError("server closed the connection")
         self.batches.append({t: list(r) for t, r in batch.items()})
         self.log.append("write")
-        return []
+        rows = [(t, r) for t, rs in batch.items() for r in rs][:self.reject_first]
+        return [(t, r, psycopg.DataError("bad")) for t, r in rows]
 
     def reconnect(self):
         self.reconnects += 1
 
 
-def run_loop(msgs, store_fail_times=0, flush_n=500):
+def run_loop(msgs, store_fail_times=0, flush_n=500, reject_first=0, commit_fails=0):
     stop = threading.Event()
     c = FakeConsumer(msgs, stop)
-    store = LoopStore(c.log, store_fail_times)
-    sink.run(c, store, stop, flush_n=flush_n, flush_s=60, sleep=lambda s: None)
+    c.commit_fails = commit_fails
+    store = LoopStore(c.log, store_fail_times, reject_first)
+    sink.run(c, store, stop, flush_n=flush_n, flush_s=60, sleep=lambda s: None, now=lambda: NOW)
     return c, store
 
 
@@ -258,12 +319,47 @@ def test_a_batch_of_only_skipped_messages_still_commits():
     assert c.log[-1] == "commit"
 
 
+def test_rows_the_database_rejects_are_counted_and_committed_past():
+    before = dict(sink.STATS)
+    c, _ = run_loop([Msg(sink.DLQ_TOPIC, dlq_message(b'{"x')) for _ in range(3)], reject_first=1)
+    assert sink.STATS["rejected"] == before["rejected"] + 1
+    assert sink.STATS["dlq_events"] == before["dlq_events"] + 2
+    assert c.log == ["write", "commit"]
+
+
+def test_a_failed_commit_is_logged_and_the_sink_goes_on():
+    # e.g. after a long database outage the group has moved on; every start re-reads
+    # from the beginning anyway, so the commit only feeds the lag panel.
+    c, store = run_loop([Msg(sink.DLQ_TOPIC, dlq_message(b'{"x')) for _ in range(2)],
+                        flush_n=1, commit_fails=1)
+    assert c.log == ["write", "commit failed", "write", "commit"]
+    assert len(store.batches) == 2
+
+
+def test_a_dlq_message_older_than_the_table_keeps_is_skipped():
+    # Kafka deletes whole segments, so dlq-events can hold a line for longer than the
+    # 7 days the table keeps it. Re-inserting it would bring back a deleted row with an
+    # empty replayed_at.
+    old, new = Msg(sink.DLQ_TOPIC, dlq_message(b'{"old'), age_s=8 * 86400), Msg(sink.DLQ_TOPIC, dlq_message(b'{"x'))
+    before = sink.STATS["expired"]
+    c, store = run_loop([old, new])
+    assert sink.STATS["expired"] == before + 1
+    assert len(store.batches[0]["dlq_events"]) == 1 and c.log == ["write", "commit"]
+
+
+def test_an_old_ledger_message_is_still_written():
+    # ingest_ledger is a hypertable: its retention drops old chunks, so an old row comes
+    # back only into a chunk that is dropped again.
+    c, store = run_loop([Msg(sink.LEDGER_TOPIC, json.dumps(ledger_example()).encode(), age_s=8 * 86400)])
+    assert len(store.batches[0]["ingest_ledger"]) == 1
+
+
 def test_the_batch_flushes_at_flush_n():
     stop = threading.Event()
     msgs = [Msg(sink.DLQ_TOPIC, dlq_message(b'{"x')) for _ in range(5)]
     c = FakeConsumer(msgs, stop)
     store = LoopStore(c.log)
-    sink.run(c, store, stop, flush_n=2, flush_s=60, sleep=lambda s: None)
+    sink.run(c, store, stop, flush_n=2, flush_s=60, sleep=lambda s: None, now=lambda: NOW)
     assert [len(b["dlq_events"]) for b in store.batches] == [2, 2, 1]
 
 
