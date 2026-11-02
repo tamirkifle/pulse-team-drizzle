@@ -9,6 +9,8 @@ connection life in ingest-ledger.
 Contracts: docs/contracts/raw-events.md, docs/contracts/ingest-ledger.md
 Runs (ING-09): runs.py finds each run in the stream and mints its run_id.
 Metrics (ING-07): docs/contracts/metrics.md, served on :8000/metrics.
+Watchdog and gaps (ING-03): watchdog.py polls /status and spots an eviction;
+gaps.py works out what each reconnect missed, for the ledger's `gap` record.
 
 Design rules, in the order they constrain the code:
 
@@ -26,8 +28,10 @@ Black-box: speaks only TCP 9000 and HTTP 9001. Never reads emulator.py.
 """
 import json, os, signal, socket, sys, threading, time, uuid, urllib.request
 from prometheus_client import Counter, Gauge
-from pulse_metrics import delay_histogram, observe_delay, registry, serve
+from gaps import GapWindow
+from pulse_metrics import delay_histogram, epoch_of, observe_delay, registry, serve
 from runs import DEVICE_RE, RunTracker, scan
+from watchdog import Watchdog
 
 EMU_HOST  = os.getenv("EMULATOR_HOST", "localhost")
 DATA_PORT = int(os.getenv("EMULATOR_DATA_PORT", "9000"))
@@ -44,6 +48,16 @@ MAX_LINE   = int(os.getenv("MAX_LINE_BYTES", str(64 * 1024)))
 SILENCE_S  = float(os.getenv("SILENCE_TIMEOUT_S", "15"))
 DROP_EVERY = 5.0                            # ingest-ledger holds a few records per run,
                                             # never one per event - so rate-limit drops
+FULL_BACKOFF_S = 1.0                        # after a drop, drop at once for this long: never
+                                            # a 0.2 s wait per line on a full queue
+QUIET_S    = float(os.getenv("EVICT_QUIET_S", "2"))     # quiet this long + clients fell = evicted
+GAP_WINDOW_S = float(os.getenv("GAP_WINDOW_S", "10"))   # late events arrive within 4-8 s
+BACKOFF_MIN, BACKOFF_MAX = 0.5, 5.0         # reconnect backoff (T1.4)
+TAIL_S, TAIL_MAX = 60, 20000                # raw-events tail read at start, per partition
+# Test only (T1.7): SIGUSR2 drops the connection for TEST_DISCONNECT_S. Off unless set.
+TEST_HOOKS = os.getenv("CONNECTOR_TEST_HOOKS") == "1"
+TEST_DISCONNECT_S = float(os.getenv("TEST_DISCONNECT_S", "5"))
+_MSG_TIMED_OUT = -192                       # confluent_kafka.KafkaError._MSG_TIMED_OUT
 
 # Which run each line belongs to (contracts/raw-events.md#runs). Everything
 # before the first run_started is warmup. main() restores it from the ledger.
@@ -52,6 +66,10 @@ TRACKER = RunTracker()
 STATS = {"produced": 0, "dropped": 0, "delivery_errors": 0}
 _STOP = threading.Event()
 _last_drop = {"at": 0.0, "total": 0}
+_full = {"until": 0.0}
+WATCH = Watchdog()
+_WATCH_WAKE = threading.Event()             # set at shutdown so the watchdog exits at once
+_TEST_DISCONNECT = threading.Event()
 
 # contracts/metrics.md. Every label value exists from the start, so a panel
 # shows 0 rather than No data. evicted needs the /status watchdog (ING-03).
@@ -137,10 +155,13 @@ def base_headers(connection_id):
 
 
 class Disconnect(ConnectionError):
-    """A lost connection whose metrics reason is known where it is raised."""
-    def __init__(self, message, reason):
+    """A lost connection whose reason is known where it is raised. The reason is
+    the ledger's `reason` code and the metrics label (connector_stopped and
+    test_disconnect are not lost connections, so they are not counted)."""
+    def __init__(self, message, reason, evicted_at=None):
         super().__init__(message)
         self.reason = reason
+        self.evicted_at = evicted_at
 
 
 def headers_for(base, run_id, line_no, flags=(), now=None):
@@ -156,6 +177,10 @@ def headers_for(base, run_id, line_no, flags=(), now=None):
 def _delivery_report(err, msg):
     if err is not None:
         STATS["delivery_errors"] += 1
+        # a raw line that expired in the queue (message.timeout.ms) is as lost as
+        # one dropped on a full queue, so drops_total counts it too
+        if msg.topic() == RAW_TOPIC and err.code() == _MSG_TIMED_OUT:
+            _dropped()
 
 
 def producer():
@@ -185,23 +210,31 @@ def _dropped():
     DROPS.inc()
 
 
-def send(p, topic, key, value, headers=None):
-    """Produce without ever blocking the socket thread."""
+def send(p, topic, key, value, headers=None, line=True):
+    """Produce without ever blocking the socket thread. line=False for ledger
+    records: they are not lines, so they do not count in produced. A record we
+    fail to produce, line or not, counts in dropped: drops_total must stay 0."""
     if not isinstance(value, bytes):
         value = json.dumps(value).encode()
     try:
         p.produce(topic, key=key, value=value, headers=headers)
     except BufferError:
         # local queue full: drain once, then drop rather than stall the reader,
-        # because stalling is what gets us evicted by the emulator
-        p.poll(0.2)
+        # because stalling is what gets us evicted by the emulator. Once that
+        # failed, drop at once for FULL_BACKOFF_S instead of waiting per line.
+        if time.time() >= _full["until"]:
+            p.poll(0.2)
         try:
             p.produce(topic, key=key, value=value, headers=headers)
         except BufferError:
+            _full["until"] = time.time() + FULL_BACKOFF_S
             _dropped()
+            if not line:
+                log(f"WARNING {topic} record dropped: producer queue full")
             p.poll(0)
             return False
-    STATS["produced"] += 1
+    if line:
+        STATS["produced"] += 1
     p.poll(0)
     return True
 
@@ -216,7 +249,7 @@ def ledger_record(event, connection_id=None, **fields):
 
 
 def ledger(p, event, connection_id=None, **fields):
-    send(p, LEDGER, SOURCE_ID.encode(), ledger_record(event, connection_id, **fields))
+    send(p, LEDGER, SOURCE_ID.encode(), ledger_record(event, connection_id, **fields), line=False)
 
 
 def report_drops(p, now=None):
@@ -231,45 +264,71 @@ def report_drops(p, now=None):
         return False
     rec = {"event": "producer_drops", "source_id": SOURCE_ID, "run_id": TRACKER.newest,
            "logged_at": iso_ms(now), "drops_total": total}
+    log(f"WARNING producer queue full, dropped {total} lines so far")
     try:
         p.produce(LEDGER, key=SOURCE_ID.encode(), value=json.dumps(rec).encode())
     except Exception:
-        pass                            # best effort by construction
+        return False                    # not marked as sent: the next call retries
     _last_drop["at"], _last_drop["total"] = now, total
-    log(f"WARNING producer queue full, dropped {total} lines so far")
     return True
 
 
 BOUNDARY_TRIES, BOUNDARY_WAIT = 10, 0.1
 
 
-def write_run_started(p, start):
-    """run_started is the only record of a run boundary: a restart restores from
-    it. So unlike send(), retry on a full queue for up to about 1 s. Runs start
-    rarely, so the wait cannot build the backlog that gets us evicted."""
-    rec = ledger_record("run_started", previous_run_id=start.previous_run_id,
-                        first_ts=start.first_ts, first_device=start.first_device,
-                        cause=start.cause)
+def produce_reliably(p, rec, poll=True):
+    """A ledger record that must not be lost (run_started, gap): retry on a full
+    queue for up to about 1 s. They are rare, so the wait cannot build the backlog
+    that gets us evicted. poll=False off the socket thread: delivery callbacks
+    then only ever run on the socket thread."""
     value = json.dumps(rec).encode()
     for _ in range(BOUNDARY_TRIES):
         try:
             p.produce(LEDGER, key=SOURCE_ID.encode(), value=value)
         except BufferError:
-            p.poll(BOUNDARY_WAIT)
+            if poll:
+                p.poll(BOUNDARY_WAIT)
+            else:
+                time.sleep(BOUNDARY_WAIT)
             continue
-        STATS["produced"] += 1
-        p.poll(0)
-        log(f"run_started {start.run_id} (previous {start.previous_run_id}, {start.cause})")
+        if poll:
+            p.poll(0)
         return True
     _dropped()
-    log(f"ERROR run_started {start.run_id} dropped: producer queue full for "
-        f"{BOUNDARY_TRIES * BOUNDARY_WAIT:g}s; a restart would restore {start.previous_run_id}")
+    log(f"ERROR {rec['event']} dropped: producer queue full for {BOUNDARY_TRIES * BOUNDARY_WAIT:g}s")
     return False
 
 
-def handle_line(p, line, flags, base, line_no):
+def write_run_started(p, start):
+    """run_started is the only record of a run boundary: a restart restores from it."""
+    rec = ledger_record("run_started", previous_run_id=start.previous_run_id,
+                        first_ts=start.first_ts, first_device=start.first_device,
+                        cause=start.cause)
+    if produce_reliably(p, rec):
+        log(f"run_started {start.run_id} (previous {start.previous_run_id}, {start.cause})")
+        return True
+    log(f"ERROR run_started {start.run_id} lost; a restart would restore {start.previous_run_id}")
+    return False
+
+
+def write_gaps(p, window, connection_id=None):
+    """The gap record(s) for one reconnect, one per run. Reconciliation turns
+    every seq in `missing` into O5, so a lost gap record would leave them all
+    unexplained: written like run_started."""
+    gaps = window.finalize(TRACKER.newest)
+    for run_id, body in gaps.items():
+        rec = ledger_record("gap", connection_id, **body)
+        rec["run_id"] = run_id
+        produce_reliably(p, rec)
+        log(f"gap {run_id}: {body['missing_events']} missing on {body['devices_with_gap']} devices, "
+            f"{body['devices_seq_restarted']} restarted, {body['devices_not_seen_again']} not seen again")
+    return gaps
+
+
+def handle_line(p, line, flags, base, line_no, window=None):
     """One raw line: find its run, write run_started first if it starts one,
-    then produce it unchanged. Byte scans only; never parses JSON."""
+    then produce it unchanged. Byte scans only; never parses JSON. During a
+    reconnect's gap window it is also shown to the window (one append)."""
     device, seq, ts = scan(line)
     run_id, start = TRACKER.assign(device, seq, ts)
     if start:
@@ -279,6 +338,8 @@ def handle_line(p, line, flags, base, line_no):
     send(p, RAW_TOPIC, key, line, headers_for(base, run_id, line_no, flags + kflags, now))
     if ts:
         observe_delay(INGEST_DELAY, now, ts)
+    if window is not None:
+        window.observe(device, run_id, seq, ts, now)
 
 
 def source_status(timeout=2.0):
@@ -297,6 +358,8 @@ def disconnect_reason(e, status=None):
     connection is gone, never on the read path."""
     if isinstance(e, Disconnect):
         reason = e.reason
+        if reason in ("evicted", "connector_stopped", "test_disconnect"):
+            return reason               # known for sure: no /status call
     elif isinstance(e, (ConnectionResetError, BrokenPipeError)):
         reason = "source_closed"
     else:
@@ -426,13 +489,190 @@ def announce(p, restart_check_ts=None):
         write_run_started(p, TRACKER.force_new_run("restart_check", first_ts=restart_check_ts))
 
 
-def run(p, restart_check_ts=None):
+def read_raw_tail(timeout_s=10.0, consumer=None):
+    """Where each device stood in raw-events before this process started, for
+    the first gap after a restart (ingest-ledger: the interval starts at the last
+    line of the source in raw-events).
+
+    Reads each partition from TAIL_S before now, or its last TAIL_MAX records if
+    nothing is that recent. Live lines of this source only: a DLQ replay carries
+    a fresh ingested_at. Returns ({(device, run): (seq, ts)} with the highest seq,
+    newest ingested_at as epoch seconds or None)."""
+    from confluent_kafka import TopicPartition
+    c = consumer
+    if c is None:
+        from confluent_kafka import Consumer
+        c = Consumer({"bootstrap.servers": BOOTSTRAP,
+                      "group.id": f"pulse-connector-tail-{INSTANCE}",
+                      "enable.auto.commit": False})
+    best, newest = {}, None
+    try:
+        parts = sorted(c.list_topics(RAW_TOPIC, timeout=timeout_s).topics[RAW_TOPIC].partitions)
+        since = int((time.time() - TAIL_S) * 1000)
+        found = c.offsets_for_times([TopicPartition(RAW_TOPIC, n, since) for n in parts],
+                                    timeout=timeout_s)
+        assign, ends = [], {}
+        for tp in found:
+            low, high = c.get_watermark_offsets(TopicPartition(RAW_TOPIC, tp.partition),
+                                                timeout=timeout_s)
+            if high <= low:
+                continue
+            start = tp.offset if tp.offset >= 0 else max(low, high - TAIL_MAX)
+            assign.append(TopicPartition(RAW_TOPIC, tp.partition, start))
+            ends[tp.partition] = high - 1
+        if not assign:
+            return best, newest
+        c.assign(assign)
+        deadline, done = time.time() + timeout_s, set()
+        while len(done) < len(ends) and time.time() < deadline:
+            msg = c.poll(0.5)
+            if msg is None or msg.error():
+                continue
+            if msg.offset() >= ends[msg.partition()]:
+                done.add(msg.partition())
+            h = {k: v for k, v in (msg.headers() or [])}
+            if h.get("source_id") != SOURCE_ID.encode() or h.get("origin") != b"live":
+                continue
+            device, seq, ts = scan(msg.value() or b"")
+            run_id = (h.get("run_id") or b"").decode()
+            if device and seq is not None and ts and run_id:
+                old = best.get((device, run_id))
+                if old is None or seq > old[0]:
+                    best[(device, run_id)] = (seq, ts)
+            at = epoch_of(h.get("ingested_at"))
+            if at is not None and (newest is None or at > newest):
+                newest = at
+        if len(done) < len(ends):
+            log(f"WARNING raw-events tail read stopped short after {timeout_s:g}s; "
+                f"the first gap may miss devices")
+    finally:
+        c.close()
+    return best, newest
+
+
+def resume_from_tail(tail, ledger_records, seed=True):
+    """The outage this process starts in: devices from the raw-events tail in the
+    restored run, starting when the last process stopped. None when there is
+    nothing to compare against (fresh volumes, warmup with no data).
+
+    seed=False when a restart_check run was started: those devices are then on
+    the old run and the gap reports them as restarted."""
+    best, newest = tail
+    run_id = TRACKER.newest
+    before = {}
+    for (device, r), (seq, ts) in best.items():
+        if r != run_id:
+            continue
+        before[device] = (r, seq)
+        if seed:
+            TRACKER.seed(device, r, seq, ts)
+    if not before or newest is None:
+        return None
+    start = newest
+    # a clean stop wrote stream_disconnected after its last line: start there
+    for rec in reversed(ledger_records):
+        if rec.get("source_id") != SOURCE_ID:
+            continue
+        if rec.get("event") == "stream_disconnected":
+            at = epoch_of(rec.get("disconnected_at"))
+            if at is not None and at >= newest:
+                start = at
+        if rec.get("event") in ("stream_disconnected", "stream_connected", "connector_started"):
+            break
+    return {"before": before, "disconnected_at": start, "evicted_at": None,
+            "reason": "connector_restarted", "emitted": None, "checked": True}
+
+
+def check_run_change(p, outage):
+    """Right after a reconnect, before the first read: did the run change while
+    we were away? A new emulator process counts events_emitted from 0; a profile
+    change is in the control record. Either way no device need show a reset line
+    (its new seq may already be past its old one), so every device moves at once.
+    At most ~2 s here; the emulator holds 10,000 lines for us meanwhile."""
+    if outage.get("checked"):
+        return
+    st = source_status(timeout=1.0)
+    entries = control_record(timeout=1.0) or []
+    emitted = st.get("events_emitted")
+    if isinstance(emitted, int) and outage.get("emitted") is not None and emitted < outage["emitted"]:
+        outage["restarted"] = outage["checked"] = True
+        # first_ts = the new emulator's launch profile entry, so a later profile
+        # change in this run is still found (profile_changed_since needs it)
+        write_run_started(p, TRACKER.switch_all("reconnect_check", latest_profile_ts(entries),
+                                                forget=True))
+        return
+    if entries and profile_changed_since(entries, TRACKER.newest_first_ts):
+        outage["checked"] = True        # a connection that drops before its first line
+                                        # must not mint the run again
+        write_run_started(p, TRACKER.switch_all("reconnect_check", latest_profile_ts(entries)))
+
+
+def watch_loop(p, stop):
+    """The watchdog thread: /status once a second, ledger records on a change.
+    Never touches the socket and never polls the producer."""
+    while not stop.is_set():
+        st = source_status(timeout=0.8) or None
+        for event, fields in WATCH.poll(st, time.time()):
+            if stop.is_set():           # shutting down: nothing after connector_stopped
+                return
+            log(f"watchdog: {event}")
+            produce_reliably(p, ledger_record(event, WATCH.conn_id, **fields), poll=False)
+        _WATCH_WAKE.wait(1.0)
+
+
+def first_line(p, conn_id, outage, now, connected_at=None):
+    """A connection delivered its first line: only now is it a connection
+    (ingest-ledger: stream_connected). Returns the gap window, if any."""
+    WATCH.connection_open(conn_id)
+    CONNECTED.set(1)
+    fields = {}
+    if outage:
+        start = outage["evicted_at"] or outage["disconnected_at"]
+        fields = {"down_s": round(now - start, 3), "reason": outage["reason"]}
+    ledger(p, "stream_connected", connection_id=conn_id, **fields)
+    if not outage or not outage["before"]:
+        return None
+    return GapWindow(outage["before"], {
+        "disconnected_at": iso_ms(outage["disconnected_at"]),
+        "evicted_at": iso_ms(outage["evicted_at"]) if outage["evicted_at"] else None,
+        "reconnected_at": iso_ms(now),
+        "outage_s": fields["down_s"]}, now, restarted=outage.get("restarted", False),
+        connected_at=connected_at)
+
+
+def lose_connection(p, e, conn_id, base, buf, line_no, window, outage):
+    """A connection that delivered lines ended: its half line, a gap still
+    pending, stream_disconnected, the metric. Returns the new outage."""
+    tail = buf[:-1] if buf.endswith(b"\r") else buf
+    if tail:
+        # a half line is still data the emulator will never resend
+        line_no += 1
+        LINES.inc()
+        handle_line(p, tail, ["cut_at_disconnect"], base, line_no, window)
+    if window is not None:
+        write_gaps(p, window, conn_id)  # cut short: unseen devices go to not_seen_after
+    now = time.time()
+    reason = disconnect_reason(e)       # may ask /status; disconnected_at is already taken
+    evicted_at = getattr(e, "evicted_at", None)
+    fields = {"reason": reason, "detail": str(e), "disconnected_at": iso_ms(now)}
+    if evicted_at:
+        fields["evicted_at"] = iso_ms(evicted_at)
+    ledger(p, "stream_disconnected", connection_id=conn_id, **fields)
+    if reason not in ("connector_stopped", "test_disconnect"):
+        RECONNECTS.labels(reason=reason).inc()
+    return {"before": TRACKER.snapshot(), "disconnected_at": now, "evicted_at": evicted_at,
+            "reason": reason, "emitted": WATCH.emitted}
+
+
+def run(p, restart_check_ts=None, resume=None):
     log(f"instance={INSTANCE} run_id={TRACKER.newest} -> {BOOTSTRAP} topics={RAW_TOPIC},{LEDGER}")
     announce(p, restart_check_ts)
+    threading.Thread(target=watch_loop, args=(p, _STOP), daemon=True, name="watchdog").start()
 
-    connections = 0
+    connections, backoff, outage = 0, BACKOFF_MIN, resume
     while not _STOP.is_set():
         s, conn_id, base, buf, overlong, line_no = None, None, None, b"", False, 0
+        first_at, window, wait = None, None, None
         try:
             s = socket.create_connection((EMU_HOST, DATA_PORT), timeout=5)
             s.settimeout(1.0)
@@ -440,49 +680,74 @@ def run(p, restart_check_ts=None):
             conn_id = f"c-{INSTANCE[:8]}-{connections:04d}"  # INSTANCE prefix: dlq_id stays
                                             # unique across restarts, since `connections` resets to 0 each process
             base = base_headers(conn_id)
-            CONNECTED.set(1)
+            connected_at = time.time()
             log(f"connected to {EMU_HOST}:{DATA_PORT} as {conn_id}")
-            ledger(p, "stream_connected", connection_id=conn_id)
+            if outage:
+                check_run_change(p, outage)
             last = time.time()
-            while not _STOP.is_set():
+            while True:
+                if _STOP.is_set():
+                    raise Disconnect("connector stopping (SIGTERM)", "connector_stopped")
+                if _TEST_DISCONNECT.is_set():
+                    raise Disconnect(f"test disconnect for {TEST_DISCONNECT_S:g}s", "test_disconnect")
                 try:
                     chunk = s.recv(1 << 16)
                     if not chunk:
                         raise Disconnect("socket closed by server", "source_closed")
-                    last = time.time()
+                    now = last = time.time()
                     buf += chunk
                     lines, buf, overlong = frame(buf, overlong)
                     if lines:
+                        if first_at is None:
+                            first_at = now
+                            window = first_line(p, conn_id, outage, now, connected_at)
+                            outage, backoff = None, BACKOFF_MIN
                         LINES.inc(len(lines))
                     for line, flags in lines:
                         line_no += 1
-                        handle_line(p, line, flags, base, line_no)
+                        handle_line(p, line, flags, base, line_no, window)
+                    if window is not None and now - window.first_line_at >= GAP_WINDOW_S:
+                        write_gaps(p, window, conn_id)
+                        window = None
                     if STATS["dropped"]:
                         report_drops(p)
                 except socket.timeout:
-                    # Silent eviction: socket open, no bytes. Treat a long gap as
-                    # a disconnect and reconnect, rather than waiting forever.
-                    if silent_too_long(last, time.time()):
+                    now = time.time()
+                    if window is not None and now - window.first_line_at >= GAP_WINDOW_S:
+                        write_gaps(p, window, conn_id)
+                        window = None
+                    d = WATCH.evicted(conn_id, now - last, QUIET_S) if first_at else None
+                    if d:
+                        _, seen_at, clients, when_connected, _ = d
+                        ledger(p, "eviction_detected", connection_id=conn_id,
+                               connected_clients=clients, clients_when_connected=when_connected,
+                               events_emitted=WATCH.emitted)
+                        raise Disconnect(f"evicted: connected_clients {when_connected} -> {clients}",
+                                         "evicted", evicted_at=seen_at)
+                    # Backstop for a watchdog that cannot reach /status: socket open,
+                    # no bytes for SILENCE_S. Reconnect rather than wait forever.
+                    if silent_too_long(last, now):
                         raise Disconnect(f"no data for {SILENCE_S:g}s - likely evicted", "silent")
         except Exception as e:
             CONNECTED.set(0)
-            if _STOP.is_set():
+            stopping = _STOP.is_set()
+            if not stopping:
+                log(f"disconnected: {e}")
+            if first_at is not None:    # only a connection that delivered a line is closed
+                outage = lose_connection(p, e, conn_id, base, buf, line_no, window, outage)
+            if stopping:
                 break
-            log(f"disconnected: {e}")
-            tail = buf[:-1] if buf.endswith(b"\r") else buf
-            if tail and base:
-                # a half line is still data the emulator will never resend
-                line_no += 1
-                LINES.inc()
-                handle_line(p, tail, ["cut_at_disconnect"], base, line_no)
-            ledger(p, "stream_disconnected", connection_id=conn_id,
-                   reason=str(e), disconnected_at=iso_ms())
-            if base:                    # a refused connect is not a lost connection; counted
-                                        # after the ledger, so /status cannot delay disconnected_at
-                RECONNECTS.labels(reason=disconnect_reason(e)).inc()
-            _STOP.wait(2)
+            if getattr(e, "reason", None) == "test_disconnect":
+                _TEST_DISCONNECT.clear()
+                wait = TEST_DISCONNECT_S
+            elif first_at is None:      # refused, or closed before a line: back off
+                wait, backoff = backoff, min(backoff * 2, BACKOFF_MAX)
+            else:
+                wait = BACKOFF_MIN
+            _STOP.wait(wait)
         finally:
-            CONNECTED.set(0)            # also on SIGTERM, which leaves the loop without an exception
+            CONNECTED.set(0)            # also on SIGTERM
+            WATCH.connection_closed()
             if s is not None:
                 try: s.close()
                 except Exception: pass
@@ -492,17 +757,27 @@ def _on_signal(signum, frame_):
     _STOP.set()
 
 
+def _on_test_disconnect(signum, frame_):
+    _TEST_DISCONNECT.set()
+
+
 def main():
     # registered here, not at module level: the unit tests exec this module at
     # collection time and must not have their own handlers replaced
     signal.signal(signal.SIGTERM, _on_signal)
     signal.signal(signal.SIGINT, _on_signal)
+    if TEST_HOOKS:
+        signal.signal(signal.SIGUSR2, _on_test_disconnect)
     serve(REG)                          # first: /metrics answers while Kafka and the emulator come up
     p = producer()
-    restart_check_ts = restore_run(read_ledger(), control_record_when_up())
+    ledger_records = read_ledger()
+    restart_check_ts = restore_run(ledger_records, control_record_when_up())
+    resume = resume_from_tail(read_raw_tail(), ledger_records, seed=not restart_check_ts)
     try:
-        run(p, restart_check_ts)
+        run(p, restart_check_ts, resume)
     finally:
+        _STOP.set()
+        _WATCH_WAKE.set()               # the watchdog checks _STOP before each record it writes
         p.flush(5)                      # the contract writes connector_stopped
         ledger(p, "connector_stopped",  # after the producer is flushed
                drops_total=STATS["dropped"], produced=STATS["produced"],

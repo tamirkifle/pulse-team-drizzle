@@ -42,6 +42,7 @@ class FakeProducer:
 def fresh_state(monkeypatch):
     conn.STATS.update(produced=0, dropped=0, delivery_errors=0)
     conn._last_drop.update(at=0.0, total=0)
+    conn._full.update(until=0.0)
     monkeypatch.setattr(conn, "TRACKER", conn.RunTracker())
 
 

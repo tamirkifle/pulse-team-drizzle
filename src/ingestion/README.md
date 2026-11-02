@@ -69,9 +69,6 @@ Only one connector may run at a time. Every TCP client receives the *full*
 stream, so a second reader produces a second copy of every line into
 `raw-events` and lowers the emulator's ceiling.
 
-The host port needs the `EXTERNAL://localhost:29092` listener from REL-01; until
-it lands, a local `docker-compose.override.yml` supplies it.
-
 ## Tests
 
 ```sh
@@ -93,7 +90,6 @@ points.
 
 ## Not here yet
 
-`ING-03` the `/status` watchdog, `eviction_detected` and `gap` records ·
 `ING-06` DLQ replay.
 
 ## Runs (ING-09)
@@ -129,3 +125,25 @@ Prometheus scrapes them as the `connector` and `validator` jobs
   which makes it `source_stopped`. Silence past `SILENCE_TIMEOUT_S` is `silent`. Anything
   else is `error`. `evicted` stays 0 until the ING-03 watchdog.
 - **Check it:** `python -m pytest tests/smoke/test_metrics.py -m smoke` with the stack up.
+
+## Watchdog and gaps (ING-03)
+
+The ingest ledger is how reconciliation tells our outages from the source's
+([ingest-ledger.md](../../docs/contracts/ingest-ledger.md)). The rules for the `gap`
+record are in [ingest-ledger.md#gaps](../../docs/contracts/ingest-ledger.md#gaps).
+
+- **Watchdog** (`watchdog.py`, its own thread): `GET /status` once a second. It writes
+  `source_stopped`, `source_unreachable` (after 3 failed polls) and `source_running` on a
+  change. When our connection's `connected_clients` falls, the read loop waits until it
+  has been quiet for 2 s (the emulator still sends what it had queued for us), checks
+  the source kept emitting, then writes `eviction_detected` and reconnects at once. The
+  15 s silence check stays as a backstop.
+- **Gaps** (`gaps.py`): 10 s after every reconnect, one `gap` record per run with each
+  device's missing seqs. After a connector restart the first gap starts from the tail
+  of `raw-events`.
+- **Reconnect:** backoff 0.5 s doubling to 5 s; `stream_connected` on the first line,
+  with `down_s` and the previous `reason`; the run is checked for an emulator restart
+  or profile change made while we were away.
+- **Check it:** `python -m pytest tests/smoke/test_watchdog.py -m smoke` with the stack up
+  (T1.7 and T1.4, about 1.5 min). `WATCHDOG_T13=1` adds T1.3, a real eviction (about
+  2 min on macOS, 4 on Linux).
