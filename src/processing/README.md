@@ -196,6 +196,6 @@ python src/processing/tools/late_check.py --run-id warmup --delay-s 15          
 python src/processing/tools/late_check.py --run-id warmup --delay-s 5 --expect on-time    # none late
 ```
 
-`--run-id` is the run the connector stamps on events, `warmup` unless its `RUN_ID` was
-set. Until `pulsectl run start` exists, the connector cannot start a new run, so for
-repeated measured runs restart it with a new `RUN_ID` each time, as the benchmark row says.
+`--run-id` is the run the connector stamps on events: the id that
+`make run-start PROFILE=soak-200` prints, or `warmup` before the first run. Start each
+measured run with `make run-start`, so each gets its own `run_id`.
