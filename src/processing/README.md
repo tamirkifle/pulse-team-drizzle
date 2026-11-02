@@ -93,10 +93,12 @@ the earlier lines are still there; `docker compose logs -t` shows when each was 
 
 ## PRC-02: run the thin slice
 
-From the repo root, with the stack up (`make up`):
+From the repo root, `make up` starts the stack and submits this job (#71). Do not also run
+`make flink-run JOB=job/thin_slice.py`: that starts a second copy. To start it by hand
+instead, use `FLINK_JOB= make up` first. Then:
 
 ```bash
-make flink-run JOB=job/thin_slice.py
+make flink-jobs                      # prc-02-thin-slice (RUNNING)
 python src/processing/tools/produce_example.py --count 3
 ```
 

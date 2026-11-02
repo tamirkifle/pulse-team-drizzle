@@ -26,9 +26,9 @@ failure must show here within 2 minutes (M4).
 |---|---|---|
 | Events stored | `count(*)` on `telemetry` for the run | Stored count |
 | DLQ by reason | The DLQ-by-reason query in [database](database.md#queries), and `pulse_validator_dlq_total` | How many landed in the DLQ, and why. **F1 turns this red.** |
-| Unaccounted | The unaccounted query in [database](database.md#queries), or `pulse_reconciliation_unexplained` | Must be 0. Final after the run; during a run it shows *pending*. |
+| Unaccounted | `pulse_reconciliation_unexplained`; the unaccounted query in [database](database.md#queries) lists the events behind it | Must be 0. Updated every 60 s during a run and final at run end. It rises during F2 and falls back to 0 after recovery. Shows **stale**, not the last count, when `time() - pulse_reconciliation_last_pass_timestamp_seconds > 120` or the series is missing, so a stopped or stuck job cannot show a false 0. |
 | Ingest rate | `rate(pulse_connector_lines_total[1m])` | Lines per second from the source |
-| Consumer lag | The Kafka exporter (planned) | Lag per consumer group. **F2 turns this red**, together with Freshness. |
+| Consumer lag | `sum by (consumergroup) (kafka_consumergroup_lag >= 0)` from `kafka-exporter` ([metrics](metrics.md)) | Lag per consumer group. **F2 turns this red**, together with Freshness. |
 | End-to-end delay | TimescaleDB: `SELECT percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM stored_at - ts)) FROM telemetry WHERE stored_at > now() - interval '1 minute'` | p95 end-to-end delay against the 5 s target (add ≤ 1 s for the refresh) |
 | Delay by stage | Prometheus: `histogram_quantile(0.95, sum by (le, stage) (rate(pulse_stage_delay_seconds_bucket[1m])))` | p95 of the ingest and validate stages |
 | Source connection | `pulse_connector_connected`, `pulse_connector_reconnects_total`, and the `ingest_ledger` table | Connected, disconnects by reason, total down time, `drops_total` |
@@ -47,8 +47,9 @@ Settled on 2026-10-21 ([L-db-v1](../decisions/log.md)):
 - **The silent threshold is 5 s.** A device reports about once per second, and an
   emulator dropout lasts 10 s or more (11–14 s observed), so a dropout shows as
   silent while a normal pause does not.
-- **Unaccounted during a run:** only the final count, after the run. During a run the
-  panel shows *pending*; see [database](database.md#decisions-v1).
+- **Unaccounted during a run:** changed on 2026-10-29. The panel shows the count from
+  the last reconciliation pass (every 60 s), and the final count after the run; see
+  [database](database.md#decisions-v1) and [L-recon-live](../decisions/log.md).
 - **Dashboards as code:** yes. They are provisioned from JSON files in the repo
   (#23), so a fresh clone (M5) gets them with no manual step.
 

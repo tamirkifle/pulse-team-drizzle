@@ -1,6 +1,6 @@
 # Contract: Emulator source
 
-**Version:** v0 · Proposed starting point (2026-10-15)
+**Version:** v1 · 2026-10-29 (open question settled, see [Decisions](#decisions-v1) and [L-contracts-v1](../decisions/log.md))
 **Producer:** the partner's emulator (vendored, frozen until Dec 8) · **Consumer:** Ingestion
 **Decided by:** [L-schema](../decisions/log.md), [L-emulator](../decisions/log.md), [ADR-0001](../decisions/adr/0001-ingest-boundary.md), [ADR-0002](../decisions/adr/0002-correctness-model.md)
 
@@ -50,11 +50,13 @@ Example of a normal line:
   injected while nobody was connected. Reconciliation records these as
   `coverage = not_seen` in the [`control_record` table](database.md#control_record).
 
-## Open questions
+## Decisions (v1)
 
-- Which inject parameters the F1 script uses. The plan is `corrupt` with
-  `{"count": 50, "mode": "mixed"}` plus `schema-change` with defaults. Confirm this
-  in the [test plan](../test-plan.md#failure-scenarios).
+The v0 open question, settled on 2026-10-29 ([L-contracts-v1](../decisions/log.md)):
+
+- **The F1 inject parameters** are `corrupt` with `{"count": 50, "mode": "mixed"}`, plus
+  `schema-change` with its defaults (`window_s` 15), as in the
+  [test plan](../test-plan.md#failure-scenarios) (F1, T1.5, T2.8).
 
 ## Changing this contract
 
