@@ -27,7 +27,7 @@ The Compose project is named `pulse`. All services share one bridge network,
 | `prometheus` | `prom/prometheus:v3.5.0`, 2-day retention | default | 9090:9090 | — | 256 MB | `/-/ready` | exists (REL-02) |
 | `grafana` | `grafana/grafana-oss:11.6.0`, 1 s minimum refresh | default | 3000:3000 | timescaledb, prometheus healthy | 256 MB | `/api/health` | exists (REL-02) |
 | `spark` | Spark (version to pin) | `comparison` | 4040:4040 (UI) | kafka healthy | 2 GB (target) | — | planned |
-| `pulsectl` | `pulse-py:dev` (one-shot CLI: `run start`; `dlq replay` planned) | `tools` | — | emulator, kafka healthy | 128 MB | runs once, then exits | exists (ING-09) |
+| `pulsectl` | `pulse-py:dev` (one-shot CLI: `run start`; `dlq replay` planned) | `tools` | — | emulator, kafka healthy; topics done | 128 MB | runs once, then exits | exists (ING-09) |
 
 The memory limits marked *target* are budgets, not measurements.
 

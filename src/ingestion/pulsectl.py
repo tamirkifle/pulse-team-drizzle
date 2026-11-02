@@ -9,8 +9,8 @@ POST /profile, then waits for the connector's run_started in ingest-ledger and
 prints the new run_id. The connector finds the run in the stream and mints the
 id; this command only starts it and reports it.
 
-Exit codes: 0 run started, 1 no run_started in time, 2 bad usage or the
-POST /profile call failed.
+Exit codes: 0 run started, 1 no run_started in time, 2 bad usage, Kafka not
+reachable, or the POST /profile call failed.
 """
 import argparse, json, os, sys, time, urllib.request
 
@@ -67,21 +67,33 @@ def post_profile(name):
 
 
 def wait_for_run_started(records, source_id):
-    """The first run_started for source_id in records, or None."""
+    """The first run_started for source_id found in the stream (cause seq_reset),
+    or None. A restart_check run_started is a connector restart in the same
+    window, not the run this POST started."""
     for rec in records:
-        if rec.get("event") == "run_started" and rec.get("source_id") == source_id:
+        if (rec.get("event") == "run_started" and rec.get("source_id") == source_id
+                and rec.get("cause") == "seq_reset"):
             return rec
     return None
 
 
 def run_start(profile, timeout_s):
-    offset = ledger_end()               # before the call, so the new run_started is after it
+    try:
+        offset = ledger_end()           # before the call, so the new run_started is after it
+    except Exception as e:
+        print(f"cannot read ingest-ledger at {BOOTSTRAP}: {e}; profile not changed", file=sys.stderr)
+        return 2
     try:
         post_profile(profile)
     except Exception as e:
         print(f"POST /profile failed: {e}", file=sys.stderr)
         return 2
-    rec = wait_for_run_started(ledger_from(offset, timeout_s), SOURCE_ID)
+    try:
+        rec = wait_for_run_started(ledger_from(offset, timeout_s), SOURCE_ID)
+    except Exception as e:
+        print(f"the profile was applied, but reading ingest-ledger failed: {e}; "
+              f"check the connector log for run_started", file=sys.stderr)
+        return 2
     if rec is None:
         print(f"no run_started within {timeout_s:g} s: is the connector running?", file=sys.stderr)
         return 1

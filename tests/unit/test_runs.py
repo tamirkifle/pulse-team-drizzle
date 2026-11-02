@@ -224,3 +224,32 @@ def test_probe_trace_has_no_false_gaps_or_duplicates():
         low = min(got) if run == "warmup" else 1
         missing = (max(got) - low + 1) - len(got)
         assert missing == unreadable[(run, dev)], (run, dev, sorted(got))
+
+
+# --- after a restart (code review, Nov 1) -------------------------------------
+
+def test_old_run_straggler_after_a_plain_restore_does_not_mint():
+    # connector restarted within the late window of a profile change: the
+    # device's first line is new-run, then an old-run late event (higher seq,
+    # older ts) arrives. It must not raise last_seq, or seq 51 looks like a reset.
+    t = tracker(run_id="r-B", first_ts="2026-11-01T17:00:00.000Z")
+    assert t.assign("pulse-dev-001", 50, ts(10)) == ("r-B", None)
+    t.assign("pulse-dev-001", 600, ts(7))
+    assert t.assign("pulse-dev-001", 51, ts(11)) == ("r-B", None)
+    assert t.newest == "r-B"
+
+
+def test_old_run_straggler_after_restart_check_does_not_mint_again():
+    t = tracker(run_id="r-old", first_ts="2026-11-01T16:00:00.000Z")
+    t.force_new_run("restart_check", first_ts="2026-11-01T17:00:00.000Z")
+    assert t.assign("pulse-dev-001", 1, ts(1)) == ("r-1", None)
+    t.assign("pulse-dev-001", 600, b"2026-11-01T16:59:58.000Z")
+    assert t.assign("pulse-dev-001", 2, ts(2)) == ("r-1", None)
+    assert t.newest == "r-1"
+
+
+def test_a_real_reset_after_a_straggler_is_still_found():
+    t = tracker(run_id="r-B", first_ts="2026-11-01T17:00:00.000Z")
+    t.assign("pulse-dev-001", 50, ts(10))
+    t.assign("pulse-dev-001", 600, ts(7))
+    assert t.assign("pulse-dev-001", 1, ts(20))[0] == "r-1"

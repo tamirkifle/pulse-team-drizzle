@@ -77,10 +77,6 @@ def key_for(device):
     return (device.encode(), []) if device else (b"unknown", ["key_fallback"])
 
 
-def key_and_flags(line: bytes):
-    return key_for(device_of(line))
-
-
 def frame(buf: bytes, overlong: bool = False):
     """Split buf on newlines. Returns (lines, remainder, overlong).
 
@@ -180,13 +176,17 @@ def send(p, topic, key, value, headers=None):
     return True
 
 
-def ledger(p, event, connection_id=None, **fields):
+def ledger_record(event, connection_id=None, **fields):
     rec = {"event": event, "source_id": SOURCE_ID, "run_id": TRACKER.newest,
            "logged_at": iso_ms()}
     if connection_id:
         rec["connection_id"] = connection_id
     rec.update(fields)
-    send(p, LEDGER, SOURCE_ID.encode(), rec)
+    return rec
+
+
+def ledger(p, event, connection_id=None, **fields):
+    send(p, LEDGER, SOURCE_ID.encode(), ledger_record(event, connection_id, **fields))
 
 
 def report_drops(p, now=None):
@@ -210,10 +210,31 @@ def report_drops(p, now=None):
     return True
 
 
+BOUNDARY_TRIES, BOUNDARY_WAIT = 10, 0.1
+
+
 def write_run_started(p, start):
-    ledger(p, "run_started", previous_run_id=start.previous_run_id,
-           first_ts=start.first_ts, first_device=start.first_device, cause=start.cause)
-    log(f"run_started {start.run_id} (previous {start.previous_run_id}, {start.cause})")
+    """run_started is the only record of a run boundary: a restart restores from
+    it. So unlike send(), retry on a full queue for up to about 1 s. Runs start
+    rarely, so the wait cannot build the backlog that gets us evicted."""
+    rec = ledger_record("run_started", previous_run_id=start.previous_run_id,
+                        first_ts=start.first_ts, first_device=start.first_device,
+                        cause=start.cause)
+    value = json.dumps(rec).encode()
+    for _ in range(BOUNDARY_TRIES):
+        try:
+            p.produce(LEDGER, key=SOURCE_ID.encode(), value=value)
+        except BufferError:
+            p.poll(BOUNDARY_WAIT)
+            continue
+        STATS["produced"] += 1
+        p.poll(0)
+        log(f"run_started {start.run_id} (previous {start.previous_run_id}, {start.cause})")
+        return True
+    STATS["dropped"] += 1
+    log(f"ERROR run_started {start.run_id} dropped: producer queue full for "
+        f"{BOUNDARY_TRIES * BOUNDARY_WAIT:g}s; a restart would restore {start.previous_run_id}")
+    return False
 
 
 def handle_line(p, line, flags, base, line_no):
@@ -333,23 +354,32 @@ def profile_changed_since(entries, first_ts):
     return bool(first_ts and latest and latest > first_ts)
 
 
-def restore_run(p, ledger_records, control_entries):
-    """Set TRACKER to the run this source was in before a restart. A profile
-    change while we were down starts a new run (cause restart_check)."""
+def restore_run(ledger_records, control_entries):
+    """Set TRACKER to the run this source was in before a restart. Returns the
+    ts of a profile change made while we were down (announce() then starts a
+    restart_check run), or None. Writes nothing."""
     global TRACKER
     TRACKER = RunTracker(*last_run_started(ledger_records, SOURCE_ID))
     log(f"restored run {TRACKER.newest} (started {TRACKER.newest_first_ts})")
     if profile_changed_since(control_entries, TRACKER.newest_first_ts):
-        write_run_started(p, TRACKER.force_new_run(
-            "restart_check", first_ts=latest_profile_ts(control_entries)))
-    return TRACKER
+        return latest_profile_ts(control_entries)
+    return None
 
 
-def run(p):
-    log(f"instance={INSTANCE} run_id={TRACKER.newest} -> {BOOTSTRAP} topics={RAW_TOPIC},{LEDGER}")
+def announce(p, restart_check_ts=None):
+    """connector_started first, in the restored run: it closes the interval a
+    crashed process left open (ingest-ledger contract). Then, if the profile
+    changed while we were down, the restart_check run_started."""
     st = source_status()
     ledger(p, "connector_started", bootstrap=BOOTSTRAP,
            **{k: st[k] for k in ("profile", "seed", "device_count") if k in st})
+    if restart_check_ts:
+        write_run_started(p, TRACKER.force_new_run("restart_check", first_ts=restart_check_ts))
+
+
+def run(p, restart_check_ts=None):
+    log(f"instance={INSTANCE} run_id={TRACKER.newest} -> {BOOTSTRAP} topics={RAW_TOPIC},{LEDGER}")
+    announce(p, restart_check_ts)
 
     connections = 0
     while not _STOP.is_set():
@@ -410,9 +440,9 @@ def main():
     signal.signal(signal.SIGTERM, _on_signal)
     signal.signal(signal.SIGINT, _on_signal)
     p = producer()
-    restore_run(p, read_ledger(), control_record_when_up())
+    restart_check_ts = restore_run(read_ledger(), control_record_when_up())
     try:
-        run(p)
+        run(p, restart_check_ts)
     finally:
         p.flush(5)                      # the contract writes connector_stopped
         ledger(p, "connector_stopped",  # after the producer is flushed

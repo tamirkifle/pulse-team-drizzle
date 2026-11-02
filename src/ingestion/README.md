@@ -103,7 +103,8 @@ their run. The rule and its limits are in
 [raw-events.md#runs](../../docs/contracts/raw-events.md#runs).
 
 - **Start a run:** `make run-start PROFILE=soak-200` prints the new `run_id`
-  (`pulsectl run start`; exit 1 if no `run_started` arrives within 30 s).
+  (`pulsectl run start`; exit 1 if no `run_started` arrives within 30 s, 2 if Kafka or the
+  emulator cannot be reached).
 - **Restart:** the connector continues the last run in `ingest-ledger`, and starts a
   new one if the emulator's profile changed while it was down.
 - **Check it:** `python -m pytest tests/smoke/test_run_boundaries.py -m smoke -s`

@@ -106,7 +106,7 @@ JSON parse) and decides each line's run per device, in this order:
 | A device seen for the first time | The newest run |
 | No readable `seq` or `ts` (a `seq` must be an integer followed by `,` or `}`, so a line cut inside its `seq` is unreadable; a `ts` must match the schema's pattern) | The device's current run |
 | `ts` older than the device's reset line, `seq` at or above the reset line's | The device's previous run: an old-run straggler |
-| `seq` at or below the highest `seq` seen for the device **and** `ts` newer than the newest `ts` seen for it (the two are tracked separately, so a late event changes neither) | **A reset.** The device was on the newest run: the connector mints a new run and writes `run_started`. It was on an older run: it joins the newest. |
+| `seq` at or below the highest `seq` seen for the device **and** `ts` newer than the newest `ts` seen for it (only a line whose `ts` is at or after the newest raises them, so a late event or an old-run straggler changes neither) | **A reset.** The device was on the newest run: the connector mints a new run and writes `run_started`. It was on an older run: it joins the newest. |
 | Anything else | The device's current run |
 
 - **`run_id`** is `r-YYYYMMDD-HHMM-<6 hex>` (UTC, the connector's clock), for
@@ -136,6 +136,11 @@ JSON parse) and decides each line's run per device, in this order:
 - A profile change made while the connector is down, before any run was started,
   is not found: the emulator logs a `profile` entry at its own launch too.
   `pulsectl run start` exits 1 when no `run_started` arrives.
+- After a connector restart, an old-run late event that is a device's first line
+  sets that device's baseline, so its next new-run line reads as a reset and starts
+  an extra run. It needs a restart within 10 s of a profile change.
+- The restore reads `ingest-ledger`, which keeps 24 h. A connector restart more than
+  24 h after the run's `run_started` restores `warmup`.
 
 ## Settled (was open in v0)
 

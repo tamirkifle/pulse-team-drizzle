@@ -111,21 +111,32 @@ def test_read_ledger_that_stops_short_raises():
         conn.read_ledger(timeout_s=0.3, consumer=c)
 
 
-def test_restore_builds_the_tracker_and_writes_restart_check(monkeypatch):
+def test_restore_builds_the_tracker_and_returns_the_profile_ts():
+    # restore writes nothing and switches nothing: connector_started goes to the
+    # ledger first, still in the restored run (code review)
+    ts = conn.restore_run([started("r-b", "2026-11-01T11:00:00.000Z")],
+                          [profile("2026-11-01T11:05:00.000Z")])
+    assert ts == "2026-11-01T11:05:00.000Z"
+    assert conn.TRACKER.newest == "r-b"
+
+
+def test_restore_without_a_profile_change_keeps_the_run():
+    assert conn.restore_run([started("r-b", "2026-11-01T11:00:00.000Z")], []) is None
+    assert conn.TRACKER.newest == "r-b"
+
+
+def test_connector_started_is_written_before_the_restart_check(monkeypatch):
     sent = []
-    monkeypatch.setattr(conn, "ledger", lambda p, event, **f: sent.append((event, f)))
-    tracker = conn.restore_run(None, [started("r-b", "2026-11-01T11:00:00.000Z")],
-                               [profile("2026-11-01T11:05:00.000Z")])
-    assert tracker.newest != "r-b"
+    monkeypatch.setattr(conn, "source_status", lambda: {})
+    monkeypatch.setattr(conn, "ledger", lambda p, event, **f: sent.append((event, conn.TRACKER.newest)))
+    monkeypatch.setattr(conn, "write_run_started", lambda p, st: sent.append(("run_started", st)))
+    ts = conn.restore_run([started("r-b", "2026-11-01T11:00:00.000Z")],
+                          [profile("2026-11-01T11:05:00.000Z")])
+    conn.announce(None, ts)
+    (ev1, run1), (ev2, start) = sent
+    assert (ev1, run1) == ("connector_started", "r-b")
+    assert ev2 == "run_started" and start.cause == "restart_check"
     # first_ts is the profile entry's ts, so a later restart can check against it
-    assert sent == [("run_started", {"previous_run_id": "r-b",
-                                     "first_ts": "2026-11-01T11:05:00.000Z",
-                                     "first_device": None, "cause": "restart_check"})]
-    assert tracker.newest_first_ts == "2026-11-01T11:05:00.000Z"
-
-
-def test_restore_without_a_profile_change_keeps_the_run(monkeypatch):
-    sent = []
-    monkeypatch.setattr(conn, "ledger", lambda p, event, **f: sent.append((event, f)))
-    tracker = conn.restore_run(None, [started("r-b", "2026-11-01T11:00:00.000Z")], [])
-    assert tracker.newest == "r-b" and sent == []
+    assert (start.previous_run_id, start.first_ts, start.first_device) == ("r-b", "2026-11-01T11:05:00.000Z", None)
+    assert conn.TRACKER.newest == start.run_id != "r-b"
+    assert conn.TRACKER.newest_first_ts == "2026-11-01T11:05:00.000Z"

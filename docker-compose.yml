@@ -177,13 +177,17 @@ services:
   # or `make run-start PROFILE=soak-200`. Prints the new run_id.
   pulsectl:
     profiles: ["tools"]
+    build:
+      context: ./src/ingestion
+      dockerfile: Dockerfile
     image: pulse-py:dev
     container_name: pulse-pulsectl
     entrypoint: ["python", "-u", "pulsectl.py"]
-    command: ["--help"]
+    command: ["--help"]                 # harmless default for `make tools`
     depends_on:
       emulator: { condition: service_healthy }
       kafka:    { condition: service_healthy }
+      topics:   { condition: service_completed_successfully }
     environment:
       EMULATOR_HOST: emulator
       EMULATOR_CONTROL_PORT: "9001"

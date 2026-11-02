@@ -108,8 +108,13 @@ class RunTracker:
             st.reset_seq, st.reset_ts = seq, ts
             st.last_seq, st.last_ts = seq, ts
             return st.run, start
-        if seq > st.last_seq:
-            st.last_seq = seq
-        if ts > st.last_ts:
+        # Only a line at or after the newest ts moves the device on. Inside one
+        # run seq and ts rise together, so a higher seq with an older ts is an
+        # old-run line the straggler rule could not place (after a restart the
+        # device has no reset yet): raising last_seq from it would make the
+        # device's next line look like a reset.
+        if ts >= st.last_ts:
             st.last_ts = ts
+            if seq > st.last_seq:
+                st.last_seq = seq
         return st.run, None

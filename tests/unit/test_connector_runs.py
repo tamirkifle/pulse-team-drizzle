@@ -86,3 +86,35 @@ def test_a_line_with_no_device_gets_the_newest_run_and_key_unknown():
     feed(p, [line("pulse-dev-001", 12, 11), line("pulse-dev-001", 1, 13), b"NOT-JSON{{{"])
     assert raw_runs(p)[-1] == b"r-1"
     assert p.sent[-1]["key"] == b"unknown"
+
+
+# --- run_started is the one record that must not be dropped (code review) ----
+
+class FullThenOk:
+    """A producer whose queue is full for the first `full` produce calls."""
+    def __init__(self, full):
+        self.full, self.sent, self.polls = full, [], []
+    def produce(self, topic, key=None, value=None, headers=None):
+        if self.full:
+            self.full -= 1
+            raise BufferError("queue full")
+        self.sent.append((topic, json.loads(value)))
+    def poll(self, t):
+        self.polls.append(t)
+
+
+def _start():
+    return runs.RunStart(run_id="r-x", previous_run_id="warmup", first_ts="2026-11-01T17:00:05.000Z",
+                         first_device="pulse-dev-001", cause="seq_reset")
+
+
+def test_run_started_is_retried_when_the_queue_is_full():
+    p = FullThenOk(full=4)                      # send() would drop after 2 tries
+    assert conn.write_run_started(p, _start()) is True
+    assert [r["event"] for _, r in p.sent] == ["run_started"]
+
+
+def test_run_started_gives_up_after_about_a_second():
+    p = FullThenOk(full=10**6)
+    assert conn.write_run_started(p, _start()) is False
+    assert sum(p.polls) <= 1.5 and p.sent == []
