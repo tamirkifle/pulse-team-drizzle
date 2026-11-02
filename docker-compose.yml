@@ -17,14 +17,25 @@
 
 name: pulse
 
-# The three Flink services share one image. Each gets its own build: entry, so
-# `docker compose run flink-client` builds the image if it is missing instead of
-# trying to pull it.
+# A second `make up` must not recreate anything that is running: a recreated Flink
+# loses its job, and a recreated connector reconnects to the emulator (#71). So an
+# unchanged image must keep its ID across builds:
+#   - Only one service in the default profile builds each shared image. Compose labels
+#     an image with the service that built it, so two services building one tag give it
+#     a new ID on every build. flink-jobmanager builds pulse-flink and connector builds
+#     pulse-py; the others only name the image. flink-client (tools profile) builds too,
+#     so `docker compose run flink-client` works on a fresh clone.
+#   - No build attestations. Docker Desktop otherwise adds a build record with a
+#     timestamp to the image. Every build sets provenance: false, but some Compose
+#     versions ignore it (5.3.0 does), so the Makefile also exports
+#     BUILDX_NO_DEFAULT_ATTESTATIONS=1. Use `make up`, not `docker compose up --build`.
 x-flink-image: &flink-image
-  build:
-    context: ./infra/flink
-    dockerfile: Dockerfile
   image: pulse-flink:1.20.0
+
+x-flink-build: &flink-build
+  context: ./infra/flink
+  dockerfile: Dockerfile
+  provenance: false
 
 networks:
   pulse:
@@ -48,6 +59,7 @@ services:
     build:
       context: ./emulator
       dockerfile: Dockerfile
+      provenance: false
     image: pulse-emulator:v1
     container_name: pulse-emulator
     command: >
@@ -128,6 +140,7 @@ services:
     build:
       context: ./src/ingestion
       dockerfile: Dockerfile
+      provenance: false
     image: pulse-py:dev
     container_name: pulse-connector
     depends_on:
@@ -148,10 +161,8 @@ services:
   # Reads raw-events, applies emulator/schema.json, and splits it into
   # valid-events and dlq-events. Same image as connector (ADR-0004, ING-08).
   validator:
-    build:
-      context: ./src/ingestion
-      dockerfile: Dockerfile
-    image: pulse-py:dev
+    image: pulse-py:dev                # built by the connector service
+    pull_policy: never                 # local only: never look for it on Docker Hub
     container_name: pulse-validator
     command: ["python", "-u", "validator.py"]
     depends_on:
@@ -206,6 +217,7 @@ services:
   # still fits inside process.size.
   flink-jobmanager:
     <<: *flink-image
+    build: *flink-build
     container_name: pulse-flink-jobmanager
     command: jobmanager
     depends_on:
@@ -236,6 +248,7 @@ services:
 
   flink-taskmanager:
     <<: *flink-image
+    pull_policy: never                 # built by flink-jobmanager
     container_name: pulse-flink-taskmanager
     command: taskmanager
     depends_on:
@@ -273,6 +286,7 @@ services:
   flink-client:
     profiles: ["tools"]
     <<: *flink-image
+    build: *flink-build
     container_name: pulse-flink-client
     entrypoint: ["flink"]
     command: ["list", "-m", "flink-jobmanager:8081"]   # harmless default for `make tools`
@@ -281,6 +295,30 @@ services:
     environment:
       KAFKA_BOOTSTRAP: kafka:9092
     volumes:
+      - ./src/processing:/opt/pulse/processing:ro
+    networks: [pulse]
+    mem_limit: 512m
+    restart: "no"
+
+  # One-shot, on every `make up` (#71): submits the PRC-02 thin-slice job so the live
+  # view fills with no manual step, unless that job is already running. Then exits.
+  # FLINK_JOB= make up skips it; `make flink-run` still starts any other job.
+  flink-job:
+    <<: *flink-image
+    pull_policy: never                 # built by flink-jobmanager
+    container_name: pulse-flink-job
+    entrypoint: ["/bin/bash", "/submit-job.sh"]
+    depends_on:
+      flink-taskmanager: { condition: service_healthy }
+      timescaledb:       { condition: service_healthy }
+      topics:            { condition: service_completed_successfully }
+    environment:
+      FLINK_JOB: ${FLINK_JOB-job/thin_slice.py}
+      FLINK_JOB_NAME: prc-02-thin-slice          # env.execute() name in thin_slice.py
+      KAFKA_BOOTSTRAP: kafka:9092
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pulse}
+    volumes:
+      - ./infra/flink/submit-job.sh:/submit-job.sh:ro
       - ./src/processing:/opt/pulse/processing:ro
     networks: [pulse]
     mem_limit: 512m
@@ -388,6 +426,7 @@ services:
     build:
       context: ./src/tools/pulse-console
       dockerfile: Dockerfile
+      provenance: false
     image: pulse-console:dev
     container_name: pulse-console
     depends_on:

@@ -1,26 +1,30 @@
-"""PRC-02 thin slice: valid-events -> lateness -> telemetry and device_state in TimescaleDB.
+"""PRC-02/PRC-03 thin slice: valid-events -> event time and quality -> TimescaleDB.
 
     make flink-run JOB=job/thin_slice.py
 
 Graph:
     Kafka valid-events -> parse -> key by (source_id, run_id, device_id)
-      -> set is_late (max ts of the key - 10 s) -> JDBC upsert into telemetry
-                                                -> JDBC upsert into device_state (out-of-order guard)
+      -> event time and quality (quality.py: is_late, duplicates, gaps)
+           -> JDBC upsert into telemetry       (duplicates dropped)
+           -> JDBC upsert into device_state    (out-of-order guard)
+           -> side output: JDBC insert into quality_events (late, duplicate, gap_pending, gap_closed)
 
-Both JDBC sinks flush every 200 ms, on each checkpoint, or at 1,000 rows, whichever
+All JDBC sinks flush every 200 ms, on each checkpoint, or at 1,000 rows, whichever
 comes first (ADR-0003). Delivery is at-least-once; the upserts make a re-delivered
-event land on the same row (ADR-0002), so a restart stores no duplicate rows.
+event land on the same row (ADR-0002), so a restart stores no duplicate rows, and a
+quality_events row written again has the same key and is skipped.
 
 A value that does not parse is printed to the TaskManager log as UNPARSED with the
 reason and counted in the `unparsed` metric. It is never dropped silently, and the
 job keeps running.
 """
+import json
 import os
 import sys
 
 from pyflink.common import Configuration, Row, Types, WatermarkStrategy
 from pyflink.common.serialization import SimpleStringSchema
-from pyflink.datastream import CheckpointingMode, StreamExecutionEnvironment
+from pyflink.datastream import CheckpointingMode, OutputTag, StreamExecutionEnvironment
 from pyflink.datastream.connectors.jdbc import (
     JdbcConnectionOptions, JdbcExecutionOptions, JdbcSink)
 from pyflink.datastream.connectors.kafka import (
@@ -31,8 +35,9 @@ from pyflink.java_gateway import get_gateway
 from pyflink.util.java_utils import to_jarray
 
 from db_rows import (
-    DEVICE_STATE_COLUMNS, DEVICE_STATE_SQL, TELEMETRY_COLUMNS, TELEMETRY_SQL,
-    device_state_row, event_time_ms, is_late, telemetry_row)
+    DEVICE_STATE_COLUMNS, DEVICE_STATE_SQL, QUALITY_EVENTS_COLUMNS, QUALITY_EVENTS_SQL,
+    TELEMETRY_COLUMNS, TELEMETRY_SQL, device_state_row, quality_row, telemetry_row)
+from quality import new_state, on_event
 from valid_event import parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -56,6 +61,9 @@ TELEMETRY_TYPE = Types.ROW_NAMED(TELEMETRY_COLUMNS, [
 DEVICE_STATE_TYPE = Types.ROW_NAMED(DEVICE_STATE_COLUMNS, [
     Types.STRING(), Types.STRING(), Types.STRING(), Types.INT(), Types.STRING(),
     Types.DOUBLE(), Types.DOUBLE(), Types.INT(), Types.DOUBLE(), Types.DOUBLE(), Types.STRING()])
+QUALITY_EVENTS_TYPE = Types.ROW_NAMED(QUALITY_EVENTS_COLUMNS, [
+    Types.STRING(), Types.STRING(), Types.STRING(), Types.INT(), Types.STRING(), Types.STRING()])
+QUALITY_TAG = OutputTag("quality_events", QUALITY_EVENTS_TYPE)
 
 
 class ParseOrReport(FlatMapFunction):
@@ -72,21 +80,26 @@ class ParseOrReport(FlatMapFunction):
             print(f"UNPARSED ({e}): {value[:200]}", file=sys.stderr, flush=True)
 
 
-class FlagLate(KeyedProcessFunction):
-    """Pair each event with is_late, decided once, at first arrival (ADR-0002).
+class EventQuality(KeyedProcessFunction):
+    """Apply the ADR-0002 rule (quality.py) to each event of a key, in arrival order.
 
-    The watermark is per key: this key's max ts before this event, minus 10 s.
+    Emits (event, is_late) for every event to store; a duplicate is not emitted.
+    The quality_events rows go to QUALITY_TAG. The key's state is quality.py's dict,
+    kept as JSON in keyed state, so it is checkpointed with the Kafka offsets.
     """
 
     def open(self, runtime_context):
-        self.max_ts = runtime_context.get_state(ValueStateDescriptor("max_ts", Types.LONG()))
+        self.state = runtime_context.get_state(ValueStateDescriptor("quality", Types.STRING()))
 
     def process_element(self, value, ctx):
-        ts = event_time_ms(value.ts)
-        max_ts = self.max_ts.value()
-        yield value, is_late(ts, max_ts)
-        if max_ts is None or ts > max_ts:
-            self.max_ts.update(ts)
+        saved = self.state.value()
+        state = json.loads(saved) if saved else new_state()
+        store, late, rows = on_event(state, int(value.seq), value.ts)
+        self.state.update(json.dumps(state))
+        if store:
+            yield value, late
+        for seq, kind, detected_at_ms in rows:
+            yield QUALITY_TAG, Row(*quality_row(value, seq, kind, detected_at_ms))
 
 
 def jdbc_sink(sql, row_type, connection, execution):
@@ -126,6 +139,7 @@ def main():
     # The TaskManager has no src/processing mount, so ship the helpers with the job.
     env.add_python_file(os.path.join(HERE, "valid_event.py"))
     env.add_python_file(os.path.join(HERE, "db_rows.py"))
+    env.add_python_file(os.path.join(HERE, "quality.py"))
 
     # At-least-once is enough: the upserts absorb re-delivered events (ADR-0002).
     # The JDBC sinks also flush on each checkpoint, before offsets are committed.
@@ -146,7 +160,7 @@ def main():
         env.from_source(source, WatermarkStrategy.no_watermarks(), "valid-events")
         .flat_map(ParseOrReport())
         .key_by(lambda e: f"{e.source_id}|{e.run_id}|{e.device_id}", key_type=Types.STRING())
-        .process(FlagLate())
+        .process(EventQuality())
     )
 
     connection = (
@@ -171,6 +185,10 @@ def main():
      .map(lambda p: Row(*device_state_row(p[0])), output_type=DEVICE_STATE_TYPE)
      .add_sink(jdbc_sink(DEVICE_STATE_SQL, DEVICE_STATE_TYPE, connection, execution))
      .name("device_state"))
+    (flagged
+     .get_side_output(QUALITY_TAG)
+     .add_sink(jdbc_sink(QUALITY_EVENTS_SQL, QUALITY_EVENTS_TYPE, connection, execution))
+     .name("quality_events"))
 
     env.execute("prc-02-thin-slice")
 

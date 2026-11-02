@@ -1,6 +1,6 @@
 # Contract: database
 
-**Version:** v1 · 2026-10-21 (open questions settled, see [Decisions](#decisions-v1) and [L-db-v1](../decisions/log.md))
+**Version:** v1.1 · 2026-11-01 (`quality_events` write rules, [L-quality-events](../decisions/log.md)) · v1 · 2026-10-21 (open questions settled, see [Decisions](#decisions-v1) and [L-db-v1](../decisions/log.md))
 **Producers:** Processing (Flink: `telemetry`, `device_state`, `quality_events`; reconciliation job: `reconciliation`, `control_record`), Ingestion (ingest sink: `dlq_events`, `ingest_ledger`) · **Consumers:** Storage & Serving (Grafana), Processing (reconciliation)
 **Decided by:** [ADR-0002](../decisions/adr/0002-correctness-model.md), [ADR-0003](../decisions/adr/0003-storage-and-freshness.md), [L-dashboard](../decisions/log.md)
 
@@ -87,16 +87,35 @@ Data-quality observations from Flink.
 - **Readers:** the health view and reconciliation.
 - **Hypertable** on `detected_at`, with 1-day chunks.
 - **Key:** `(source_id, run_id, device_id, seq, kind, detected_at)`.
+- **Writes are insert-only** (`ON CONFLICT DO NOTHING`). A row is never updated, so
+  a `gap_closed` row is added next to its `gap_pending` row, not over it.
+- **`detected_at` is an event time, never the wall clock.** Reprocessing after a
+  restart then writes the same key, and the insert skips it.
 - **Retention:** 7 days.
+
+When Flink writes each kind, per `(source_id, run_id, device_id)` (ADR-0002, [L-quality-events](../decisions/log.md)):
+
+| `kind` | Written when | `detected_at` |
+|---|---|---|
+| `late` | A stored event is below the watermark (max `ts` − 10 s). It also has `is_late` in `telemetry`. | The event's `ts` |
+| `duplicate` | A seq this key has already stored arrives again. It is not stored again. One row per seq, however many copies arrive. | The event's `ts` |
+| `gap_pending` | A seq is still missing once the watermark passes the event that revealed the gap (10 s). A seq that arrives within those 10 s gets no row. | The `ts` of the event that revealed the gap |
+| `gap_closed` | A seq with a `gap_pending` row arrives. | The event's `ts` |
+
+A seq with `gap_pending` and no `gap_closed` is still missing (a dropout, a corrupt
+event in the DLQ, or loss). Reconciliation gives it its outcome. A device that stops
+within 10 s of revealing a gap (for example at the end of a run) never moves its
+watermark past it, so that gap gets no `gap_pending` row; reconciliation still
+labels those seqs.
 
 | Column | Type | Nullable | Notes |
 |---|---|---|---|
 | `source_id` | text | no | |
 | `run_id` | text | no | |
 | `device_id` | text | no | |
-| `seq` | integer | no | For a gap, the first missing seq |
+| `seq` | integer | no | The seq the row is about. A gap of several seqs has one row per missing seq. |
 | `kind` | text | no | `late`, `duplicate`, `gap_pending` or `gap_closed` |
-| `detected_at` | timestamptz | no | |
+| `detected_at` | timestamptz | no | An event time, see the table above |
 
 ## `dlq_events`
 
