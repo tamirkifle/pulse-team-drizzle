@@ -16,6 +16,7 @@ The Compose project is named `pulse`. All services share one bridge network,
 | `emulator` | `pulse-emulator:v1` (built from the vendored `emulator/`) | default | 9000:9000 (data), 9001:9001 (control) | — | 256 MB | `GET /status` | exists |
 | `kafka` | `apache/kafka:3.9.0` (KRaft) | default | 29092:29092 (host clients); containers use `kafka:9092` | — | 1 GB (heap 512 MB) | `kafka-broker-api-versions.sh` | exists |
 | `topics` | `apache/kafka:3.9.0` (one-shot) | default | — | kafka healthy | 256 MB | runs once, then exits | exists |
+| `kafka-exporter` | `danielqsj/kafka-exporter:v1.10.0` (consumer lag per group) | default | — (Prometheus scrapes `kafka-exporter:9308`) | kafka healthy | 64 MB | `/healthz` | exists (REL-03) |
 | `connector` | `pulse-py:dev` | default | — | emulator healthy, topics done | 256 MB, 1 CPU | `/metrics` answers | exists (ING-02, ING-08, ING-07) |
 | `console` | `pulse-console:dev` | `tools` | 8080:8080 | emulator healthy | 256 MB | — | exists |
 | `validator` | `pulse-py:dev` (same image as the connector) | default | — | kafka healthy, topics done | 256 MB | `/metrics` answers | exists (ING-04, ING-07) |
@@ -57,6 +58,23 @@ demo from another machine, set `BIND_ADDR=0.0.0.0`.
   the host can produce and consume without rebuilding a container.
 - Topics and their settings are in [ADR-0005](../decisions/adr/0005-event-log.md)
   and `infra/kafka/create-topics.sh`.
+
+## Prometheus targets
+
+Every source in the [metrics contract](../contracts/metrics.md) has a job in
+`infra/prometheus/prometheus.yml`. `make targets` shows which are up.
+
+| job | target | metrics | status |
+|---|---|---|---|
+| `kafka-exporter` | `kafka-exporter:9308` | `kafka_consumergroup_lag` per group and partition | up |
+| `flink` | `flink-jobmanager:9249`, `flink-taskmanager:9249` | busy time, backpressure, checkpoint duration, restarts | up |
+| `connector` | `connector:8000` | `pulse_connector_*`, `pulse_stage_delay_seconds{stage="ingest"}` | up |
+| `validator` | `validator:8000` | `pulse_validator_*`, `pulse_stage_delay_seconds{stage="validate"}` | up |
+| — | reconciliation job | `pulse_reconciliation_unexplained` | added with PRC-05 |
+
+`kafka_consumergroup_lag` is `-1` for a partition where the group has no committed
+offset yet, so a panel sums `kafka_consumergroup_lag >= 0`. Flink commits its offsets
+only on a checkpoint, so its group's lag moves in steps of up to one checkpoint (10 s).
 
 ## The shared Python image
 
@@ -109,9 +127,11 @@ shared by the JobManager and the TaskManager, so a killed TaskManager (F2) can r
 - **Measured:** with Flink, TimescaleDB, Prometheus and Grafana added, the stack idles
   at about 1.3 GB ([T42](../benchmarks.md#tests)). Docker Desktop on an 8 GB laptop gets
   3.83 GB ([T40](../benchmarks.md#tests)).
+- **Measured with the REL-03 targets** and the PRC-02 thin-slice job running: about
+  2.66 GB, with the TaskManager peaking at 1,134 MB of its 1,280 MB limit
+  ([REL-03-mem](../benchmarks.md#tests)).
 - **Limits are ceilings, not usage.** The default profile's ceilings add up to
-  about 4.9 GB for the services that exist, plus 0.5 GB of targets for the validator
-  and the ingest sink.
+  about 5.2 GB for the services that exist, plus 0.25 GB of target for the ingest sink.
 - **Target:** actual usage, measured with `make mem`, stays under **3.5 GB**, so the
   stack fits the smallest team laptop. This is the trigger in ADR-0008. Measure it
   each time a planned service lands, and lower its ceiling if needed.
@@ -120,6 +140,5 @@ shared by the JobManager and the TaskManager, so a killed TaskManager (F2) can r
 
 ## Open questions
 
-- **Image versions** for Spark (REL-05) and the Kafka consumer-lag exporter (REL-03)
-  need to be pinned, and each must be multi-arch, because the team has both Apple
-  Silicon and x86 laptops. Flink, TimescaleDB, Prometheus and Grafana are pinned above.
+- **Image version** for Spark (REL-05) needs to be pinned, and it must be multi-arch,
+  because the team has both Apple Silicon and x86 laptops. Everything else is pinned above.

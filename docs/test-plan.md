@@ -112,7 +112,8 @@ Agreed on Oct 15 ([L-profiling](decisions/log.md)).
 
 ## Component tests
 
-These run against the real emulator and the Compose broker.
+These run against the real emulator and the Compose broker, except T2.9, which
+inserts rows straight into TimescaleDB.
 
 **Connector (Ingestion):**
 
@@ -145,6 +146,7 @@ checks the `gap` record against `raw-events`: the missing seqs must be exactly i
 | T2.6 Reset with late pending | Inject `late` with count 10, then `POST /reset` within 1 s | Held events become O7, not unexplained |
 | T2.7 Connection gap plus anomaly | Disconnect for 5 s during a `corrupt` inject | Overlapping seqs become O5, and the anomaly is reported as "not seen" |
 | T2.8 DLQ replay (F1) | Inject `corrupt` count 50 plus `schema-change`, add the rename to the alias map, run `pulsectl dlq replay` | Every renamed row becomes O8; malformed lines stay O3 (a new DLQ record each, linked by `replay_of`); a second replay re-sends nothing |
+| T2.9 History under late events | `psql -U pulse -d pulse -f src/storage-serving/timescaledb/checks/late_history.sql` (rows inserted straight into `telemetry`, no emulator): events 5 s and 15 s late, a DLQ replay into a minute 10 min ago, and one 2 days ago | The 5 s and 15 s events are in their minute at once; the 10-min replay is in its minute after one run of the refresh policy; the 2-day replay is not, until a manual refresh over its range; every minute matches `telemetry`. Exit code 0 |
 
 The existing unit and contract tests (`tests/`) run in CI. CI produces no
 success-criteria numbers.
