@@ -16,8 +16,10 @@ See the correctness model in [ADR-0002](../../docs/decisions/adr/0002-correctnes
 |---|---|
 | `job/print_valid_events.py` | PRC-01 PyFlink job: reads `valid-events`, parses each value, prints it |
 | `job/valid_event.py` | The `valid-events` value as a dataclass. Pure Python, unit-tested in `tests/unit/test_valid_event.py` |
-| `job/thin_slice.py` | PRC-02 PyFlink job: reads `valid-events`, sets `is_late`, upserts `telemetry` and `device_state` |
-| `job/db_rows.py` | PRC-02 SQL and event-to-row mapping, and the late rule. Pure Python, unit-tested in `tests/unit/test_db_rows.py` |
+| `job/thin_slice.py` | PRC-02/PRC-03 PyFlink job: reads `valid-events`, applies `quality.py`, upserts `telemetry` and `device_state`, inserts `quality_events` |
+| `job/db_rows.py` | PRC-02/PRC-03 SQL and event-to-row mapping, and the late rule. Pure Python, unit-tested in `tests/unit/test_db_rows.py` |
+| `job/quality.py` | PRC-03 rule for one key: late, duplicate, gap. Pure Python, unit-tested in `tests/unit/test_quality.py` |
+| `tools/late_check.py` | PRC-03-late: injects `late` through the emulator API and checks each held event in the database ([benchmarks](../../docs/benchmarks.md)) |
 | `tools/produce_example.py` | Sends the contract example to `valid-events`, until the validator (ING-04) produces real ones |
 | `plan-b-readiness/` | PRC-09: the ADR-0002 late and gap rules on Spark and on PyFlink, for the Plan B decision. Results in its README |
 
@@ -91,10 +93,12 @@ the earlier lines are still there; `docker compose logs -t` shows when each was 
 
 ## PRC-02: run the thin slice
 
-From the repo root, with the stack up (`make up`):
+From the repo root, `make up` starts the stack and submits this job (#71). Do not also run
+`make flink-run JOB=job/thin_slice.py`: that starts a second copy. To start it by hand
+instead, use `FLINK_JOB= make up` first. Then:
 
 ```bash
-make flink-run JOB=job/thin_slice.py
+make flink-jobs                      # prc-02-thin-slice (RUNNING)
 python src/processing/tools/produce_example.py --count 3
 ```
 
@@ -142,3 +146,56 @@ Flink image ([infra/flink/Dockerfile](../../infra/flink/Dockerfile)) adds both. 
 
 The job runs at parallelism 1. A Python key selector above the source's parallelism gets
 events round-robin and loses the per-device order ADR-0002 needs.
+
+## PRC-03: event time and quality
+
+The same job as PRC-02. From the repo root, with the stack up (`make up`):
+
+```bash
+make flink-run JOB=job/thin_slice.py
+```
+
+If a PRC-02 build of the job is already running, cancel it in the Flink UI first
+(`make flink-jobs` shows its id), or both copies write to the database.
+
+Per `(source_id, run_id, device_id)`, `job/quality.py` decides for each
+event, in arrival order:
+
+- **Late:** stored with `is_late` (the PRC-02 rule above) and a `late` row.
+- **Duplicate:** a seq this key already stored. It is not stored again, and gets a
+  `duplicate` row. The database upsert stays as a second guard.
+- **Gap:** a jump in seq leaves the missing seqs waiting 10 s of event time. One that
+  arrives in time gets no row. One still missing once the watermark passes the event
+  that revealed it gets a `gap_pending` row; if it arrives later it also gets a
+  `gap_closed` row.
+
+The rows go to `quality_events` through a third sink (insert-only, `ON CONFLICT DO
+NOTHING`). `detected_at` is always an event time, so rows written again after a restart
+are skipped. The [database contract](../../docs/contracts/database.md#quality_events) has
+the full rules. The key's state is kept as JSON in Flink keyed state and checkpointed
+with the offsets.
+
+Known limit: the 10 s wait moves only when the same device sends again, so a device
+that stops within 10 s of revealing a gap never gets its `gap_pending` rows.
+Reconciliation (PRC-05) still labels those seqs.
+
+Look at the rows:
+
+```bash
+docker compose exec timescaledb psql -U pulse -d pulse \
+  -c "select kind, count(*) from quality_events group by kind" \
+  -c "select device_id, seq, kind, detected_at from quality_events order by detected_at desc limit 10"
+```
+
+To check that late events are flagged (PRC-03-late in [benchmarks](../../docs/benchmarks.md)),
+inject `late` and check each held event in the database. It needs only the Python
+standard library:
+
+```bash
+python src/processing/tools/late_check.py --run-id warmup --delay-s 15                    # all 10 late
+python src/processing/tools/late_check.py --run-id warmup --delay-s 5 --expect on-time    # none late
+```
+
+`--run-id` is the run the connector stamps on events, `warmup` unless its `RUN_ID` was
+set. Until `pulsectl run start` exists, the connector cannot start a new run, so for
+repeated measured runs restart it with a new `RUN_ID` each time, as the benchmark row says.

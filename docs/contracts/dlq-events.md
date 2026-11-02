@@ -2,7 +2,7 @@
 
 **Version:** v0 · Proposed starting point (2026-10-15)
 **Producer:** Ingestion (validator) · **Consumers:** Ingestion (ingest sink into the `dlq_events` table; replay)
-**Decided by:** [ADR-0001](../decisions/adr/0001-ingest-boundary.md), [ADR-0009](../decisions/adr/0009-dlq-replay-path.md) (Draft), [L-failures](../decisions/log.md)
+**Decided by:** [ADR-0001](../decisions/adr/0001-ingest-boundary.md), [ADR-0009](../decisions/adr/0009-dlq-replay-path.md), [L-failures](../decisions/log.md)
 
 Every line that failed validation, with the reason. Nothing is dropped silently.
 Bad events are counted here, can be inspected in SQL, and can be replayed after a

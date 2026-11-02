@@ -24,6 +24,7 @@ The Compose project is named `pulse`. All services share one bridge network,
 | `flink-jobmanager` | `pulse-flink:1.20.0` (built from `infra/flink/`: `flink:1.20.0-java17` + PyFlink + Kafka connector 3.3.0-1.20) | default | 8082:8081 (Flink UI) | kafka healthy | 896 MB (Flink `process.size` 512 MB) | REST `/overview` | exists (REL-02) |
 | `flink-taskmanager` | `pulse-flink:1.20.0` (same image), 2 slots | default | — | flink-jobmanager healthy | 1.25 GB (Flink `process.size` 1 GB) | registered with the JobManager | exists (REL-02) |
 | `flink-client` | `pulse-flink:1.20.0` (one-shot `flink` CLI) | `tools` | — | flink-jobmanager healthy | 512 MB | runs once, then exits | exists (REL-02) |
+| `flink-job` | `pulse-flink:1.20.0` (one-shot, `infra/flink/submit-job.sh`) | default | — | flink-taskmanager, timescaledb healthy, topics done | 512 MB | runs once, then exits; submits `job/thin_slice.py` unless it is running | exists (#71) |
 | `timescaledb` | `timescale/timescaledb:2.17.2-pg16`, database and user `pulse` | default | 5432:5432 | — | 512 MB | `pg_isready` | exists (REL-02) |
 | `prometheus` | `prom/prometheus:v3.5.0`, 2-day retention | default | 9090:9090 | — | 256 MB | `/-/ready` | exists (REL-02) |
 | `grafana` | `grafana/grafana-oss:11.6.0`, 1 s minimum refresh | default | 3000:3000 | timescaledb, prometheus healthy | 256 MB | `/api/health` | exists (REL-02) |
@@ -90,7 +91,7 @@ with no change to `docker-compose.yml`:
 
 | what | put it in | mounted at | picked up |
 |---|---|---|---|
-| Flink jobs (Processing) | `src/processing/` | `/opt/pulse/processing` on `flink-client` | `make flink-run JOB=<job>.py` (path relative to `src/processing/`); `make flink-jobs` lists them |
+| Flink jobs (Processing) | `src/processing/` | `/opt/pulse/processing` on `flink-client` and `flink-job` | `make up` submits `job/thin_slice.py` once (`FLINK_JOB= make up` skips it). Any other job: `make flink-run JOB=<job>.py` (path relative to `src/processing/`); `make flink-jobs` lists them |
 | Database schema (STO-01) | `src/storage-serving/timescaledb/init/*.sql` | `/pulse-init` on `timescaledb` | Once, in file-name order, on the first start with an empty volume. After a change: `make db-reset`, which drops only the database's volume. (`make clean` deletes every volume, Kafka's data included.) |
 | Grafana data sources and dashboards (STO-02) | `src/storage-serving/grafana/provisioning/` (`datasources/`, `dashboards/`) | `/etc/grafana/provisioning` | On every Grafana start |
 | Prometheus scrape targets (REL-03) | `infra/prometheus/prometheus.yml` | `/etc/prometheus/prometheus.yml` | On restart, or `curl -X POST localhost:9090/-/reload` |
@@ -108,6 +109,13 @@ them.
 because the JVM runs past that budget (thread stacks, compiled code) and the
 TaskManager's Python workers need room too. With both equal, the containers hit
 their limits thousands of times under the spike job ([T43](../benchmarks.md#tests)).
+**The thin-slice job on `make up` (#71).** `flink-job` runs `infra/flink/submit-job.sh`
+after Flink and the database are healthy. It submits `job/thin_slice.py` only if no
+`prc-02-thin-slice` job is running, so a second `make up` keeps the one that is.
+Because one-shots exit, `docker compose up --wait` reports `flink-job exited (0)` as an
+error; use `make up`. A second `make up` must not recreate Flink either, or the job is
+lost: the comment at the top of `docker-compose.yml` explains how the images keep their IDs.
+
 Jobs are submitted from the separate `flink-client` container, so the `flink run`
 client (a JVM plus Python, about 215 MB) never shares the JobManager's memory.
 
