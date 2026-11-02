@@ -1,6 +1,6 @@
 # Contract: database
 
-**Version:** v1 · 2026-10-21 (open questions settled, see [Decisions](#decisions-v1) and [L-db-v1](../decisions/log.md))
+**Version:** v1.1 · 2026-11-01 (`quality_events` write rules, [L-quality-events](../decisions/log.md)) · v1 · 2026-10-21 (open questions settled, see [Decisions](#decisions-v1) and [L-db-v1](../decisions/log.md))
 **Producers:** Processing (Flink: `telemetry`, `device_state`, `quality_events`; reconciliation job: `reconciliation`, `control_record`), Ingestion (ingest sink: `dlq_events`, `ingest_ledger`) · **Consumers:** Storage & Serving (Grafana), Processing (reconciliation)
 **Decided by:** [ADR-0002](../decisions/adr/0002-correctness-model.md), [ADR-0003](../decisions/adr/0003-storage-and-freshness.md), [L-dashboard](../decisions/log.md)
 
@@ -87,22 +87,42 @@ Data-quality observations from Flink.
 - **Readers:** the health view and reconciliation.
 - **Hypertable** on `detected_at`, with 1-day chunks.
 - **Key:** `(source_id, run_id, device_id, seq, kind, detected_at)`.
+- **Writes are insert-only** (`ON CONFLICT DO NOTHING`). A row is never updated, so
+  a `gap_closed` row is added next to its `gap_pending` row, not over it.
+- **`detected_at` is an event time, never the wall clock.** Reprocessing after a
+  restart then writes the same key, and the insert skips it.
 - **Retention:** 7 days.
+
+When Flink writes each kind, per `(source_id, run_id, device_id)` (ADR-0002, [L-quality-events](../decisions/log.md)):
+
+| `kind` | Written when | `detected_at` |
+|---|---|---|
+| `late` | A stored event is below the watermark (max `ts` − 10 s). It also has `is_late` in `telemetry`. | The event's `ts` |
+| `duplicate` | A seq this key has already stored arrives again. It is not stored again. One row per seq, however many copies arrive. | The event's `ts` |
+| `gap_pending` | A seq is still missing once the watermark passes the event that revealed the gap (10 s). A seq that arrives within those 10 s gets no row. | The `ts` of the event that revealed the gap |
+| `gap_closed` | A seq with a `gap_pending` row arrives. | The event's `ts` |
+
+A seq with `gap_pending` and no `gap_closed` is still missing (a dropout, a corrupt
+event in the DLQ, or loss). Reconciliation gives it its outcome. A device that stops
+within 10 s of revealing a gap (for example at the end of a run) never moves its
+watermark past it, so that gap gets no `gap_pending` row; reconciliation still
+labels those seqs.
 
 | Column | Type | Nullable | Notes |
 |---|---|---|---|
 | `source_id` | text | no | |
 | `run_id` | text | no | |
 | `device_id` | text | no | |
-| `seq` | integer | no | For a gap, the first missing seq |
+| `seq` | integer | no | The seq the row is about. A gap of several seqs has one row per missing seq. |
 | `kind` | text | no | `late`, `duplicate`, `gap_pending` or `gap_closed` |
-| `detected_at` | timestamptz | no | |
+| `detected_at` | timestamptz | no | An event time, see the table above |
 
 ## `dlq_events`
 
 Every rejected line, so it can be inspected in SQL.
 
-- **Writer:** the ingest sink.
+- **Writer:** the ingest sink, with `ON CONFLICT (dlq_id) DO NOTHING`. Not an upsert:
+  re-reading the topic must not clear `replayed_at`.
 - **Updater:** replay sets `replayed_at`.
 - **Readers:** the health view, reconciliation and replay.
 - **Primary key:** `dlq_id`.
@@ -163,7 +183,9 @@ The 1-minute history behind the one history question.
 
 One outcome for every expected seq of a run ([ADR-0002](../decisions/adr/0002-correctness-model.md)).
 
-- **Writer:** the reconciliation job, after each run. It joins `telemetry`,
+- **Writer:** the reconciliation job: every 60 s during a run, and once more at run
+  end ([L-recon-live](../decisions/log.md)). It is a long-running Compose service,
+  `reconciliation` ([metrics](metrics.md#rules)). It joins `telemetry`,
   `dlq_events`, the ingest ledger and the control record.
 - **Readers:** the health view and the M1 report.
 - **Primary key:** `(source_id, run_id, device_id, seq)`.
@@ -182,7 +204,8 @@ One outcome for every expected seq of a run ([ADR-0002](../decisions/adr/0002-co
 A copy of the `ingest-ledger` topic, kept so the health view and reconciliation can
 query it in SQL.
 
-- **Writer:** the ingest sink, which also writes `dlq_events`.
+- **Writer:** the ingest sink, which also writes `dlq_events`, with `ON CONFLICT DO NOTHING`
+  on the key.
 - **Readers:** the health view and reconciliation.
 - **Key:** `(source_id, logged_at, event)`.
 - **Hypertable** on `logged_at`, with 1-day chunks, so the retention policy applies.
@@ -202,9 +225,13 @@ query it in SQL.
 The emulator's ground truth for a run, captured so that reconciliation can join
 against it.
 
-- **Writer:** the reconciliation job. At run end it reads `GET /control-record`.
+- **Writer:** the reconciliation job. Each pass (every 60 s, and the one at run end)
+  reads `GET /control-record` and upserts the run's entries, so a dropout is explained
+  during the run, not only at its end.
 - **Readers:** reconciliation and the M1/M2 reports.
-- **Key:** `(source_id, run_id, recorded_at, record_kind)`.
+- **Key:** `(source_id, run_id, recorded_at, anomaly_id)`. Two entries can share a
+  millisecond, but each has its own `anomaly_id`. The emulator numbers them again from
+  `a-0001` after a restart, so `recorded_at` stays in the key.
 
 | Column | Type | Nullable | Notes |
 |---|---|---|---|
@@ -213,7 +240,7 @@ against it.
 | `recorded_at` | timestamptz | no | The entry's own timestamp, set by the emulator |
 | `record_kind` | text | no | `lifecycle`, `control` or `anomaly` |
 | `scenario` | text | yes | For anomalies: `dropout`, `corrupt`, `late`, `schema-change`, `combined` |
-| `anomaly_id` | text | yes | For example `a-0007` |
+| `anomaly_id` | text | no | For example `a-0007`. Every entry has one, lifecycle and control entries too |
 | `details` | jsonb | no | Includes `first_missing_seq`, `last_missing_seq`, `seq_replaced` where they apply |
 | `coverage` | text | yes | Set by reconciliation: `seen`, or `not_seen` when the anomaly was injected while we were not connected |
 
@@ -255,15 +282,18 @@ SELECT reason_code, count(*) FROM dlq_events WHERE run_id = $run_id GROUP BY rea
 The four v0 open questions, settled on 2026-10-21 ([L-db-v1](../decisions/log.md)):
 
 - **Chunk interval:** 1 hour for `telemetry` stays. At ≈143 ev/s that is about 0.5 M
-  rows per chunk, small enough for a 512 MB container. The #27 measurement re-checks it with
-  `device_state`.
+  rows per chunk.
 - **`quality_events`:** its own table. A gap or a duplicate has no `telemetry` row to
   flag, so it cannot be a view over `telemetry`.
 - **Schema creation:** an init SQL script, as in Common rules. No migrations tool.
-- **Live counts:** reconciliation runs after the run only. During a run, the
-  Unaccounted panel shows *pending*. A failure still shows within 2 minutes (M4)
-  through the live signals: DLQ by reason, `gap_pending` in `quality_events`, and
-  freshness.
+- **Live counts:** changed on 2026-10-29 ([L-recon-live](../decisions/log.md)).
+  Reconciliation runs every 60 s during a run. Each pass re-checks the whole run, but
+  only the seqs older than 30 s (the settle horizon), so events still in flight are
+  not counted as missing. A pass rewrites the run's rows, so an event that arrives
+  later moves from `unexplained` to its real outcome. The pass at run end checks every
+  seq, and its count is the M1 result. During F2 the count rises while Flink is down
+  and falls back to 0 after it recovers from its checkpoint. A failure also shows
+  within 2 minutes (M4) through the live signals: DLQ by reason, and freshness.
 
 ## Changing this contract
 

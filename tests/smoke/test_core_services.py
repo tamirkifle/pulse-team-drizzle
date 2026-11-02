@@ -1,5 +1,5 @@
 """
-REL-02: every core service in docker-compose.yml comes up healthy under `make up`.
+REL-02 and #71: every core service in docker-compose.yml comes up healthy under `make up`.
 Skipped automatically when the stack is not up, so CI stays green without Docker.
 """
 import json, os, pathlib, subprocess, sys, time, urllib.request
@@ -22,12 +22,12 @@ pytestmark = [
 
 # Every default-profile service with a healthcheck. The connector has none yet
 # (deployment.md, open question), so it only has to be running.
-HEALTHY = {"emulator", "kafka", "flink-jobmanager", "flink-taskmanager",
+HEALTHY = {"emulator", "kafka", "ingest-sink", "flink-jobmanager", "flink-taskmanager",
            "timescaledb", "prometheus", "grafana"}
 
 
 def services():
-    out = subprocess.run(["docker", "compose", "ps", "--format", "json"],
+    out = subprocess.run(["docker", "compose", "ps", "-a", "--format", "json"],   # -a: one-shots too
                          capture_output=True, text=True, timeout=30).stdout
     rows = [json.loads(l) for l in out.splitlines() if l.strip()]
     rows = rows[0] if len(rows) == 1 and isinstance(rows[0], list) else rows
@@ -140,3 +140,36 @@ def test_grafana_allows_a_1s_refresh():
     out = subprocess.run(["docker", "compose", "exec", "-T", "grafana", "env"],
                          capture_output=True, text=True, timeout=30).stdout
     assert "GF_DASHBOARDS_MIN_REFRESH_INTERVAL=1s" in out
+
+
+def thin_slice_jobs():
+    jobs = json.loads(get(f"{FLINK_UI}/jobs/overview"))["jobs"]
+    return [j for j in jobs if j["name"] == "prc-02-thin-slice" and j["state"] == "RUNNING"]
+
+
+def test_make_up_runs_exactly_one_thin_slice_job():
+    """#71: `make up` submits the PRC-02 job, so the live view fills with no manual step."""
+    for _ in range(60):               # the submit runs once Flink and the database are healthy
+        if thin_slice_jobs():
+            break
+        time.sleep(2)
+    assert len(thin_slice_jobs()) == 1, f"running thin-slice jobs: {thin_slice_jobs()}"
+
+
+def test_a_second_up_keeps_the_same_job():
+    """#71: another `up` must neither add a copy nor recreate Flink and lose the job."""
+    before = [j["jid"] for j in thin_slice_jobs()]
+    if not before:
+        pytest.skip("no thin-slice job running (FLINK_JOB= make up?)")
+    # What `make up` runs, with the Makefile's variable. Not --wait: it reports
+    # flink-job's exit as a failure.
+    out = subprocess.run(["docker", "compose", "up", "-d", "--build"],
+                         env={**os.environ, "BUILDX_NO_DEFAULT_ATTESTATIONS": "1"},
+                         capture_output=True, text=True, timeout=600)
+    assert out.returncode == 0, out.stderr[-500:]
+    for _ in range(60):               # let the submitter finish before counting
+        if services().get("flink-job", {}).get("State") == "exited":
+            break
+        time.sleep(2)
+    assert services()["flink-job"]["ExitCode"] == 0
+    assert [j["jid"] for j in thin_slice_jobs()] == before

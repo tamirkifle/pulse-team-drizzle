@@ -68,6 +68,28 @@ def test_telemetry_upsert_is_on_the_identity_and_keeps_is_late():
     assert "is_late" not in update and "stored_at" not in update
 
 
+def test_ms_to_ts_round_trips_with_event_time_ms():
+    """PRC-03 writes detected_at from ms; it must parse back to the same instant."""
+    for ts in ["2026-10-15T18:02:11.201Z", "2026-10-15T18:02:11.000Z", "1970-01-01T00:00:01.250Z"]:
+        assert db_rows.ms_to_ts(db_rows.event_time_ms(ts)) == ts
+
+
+def test_quality_row_matches_its_sql_and_uses_the_row_seq():
+    """A gap row carries the missing seq, not the seq of the event that revealed it."""
+    e = event(seq=15)
+    row = db_rows.quality_row(e, 9, "gap_pending", db_rows.event_time_ms(e.ts))
+    assert len(row) == len(db_rows.QUALITY_EVENTS_COLUMNS) == db_rows.QUALITY_EVENTS_SQL.count("?")
+    row = dict(zip(db_rows.QUALITY_EVENTS_COLUMNS, row))
+    assert (row["seq"], row["kind"], row["detected_at"]) == (9, "gap_pending", e.ts)
+
+
+def test_quality_insert_skips_a_row_written_again():
+    """A restart writes the same key again; the insert must skip it, not fail or update."""
+    sql = " ".join(db_rows.QUALITY_EVENTS_SQL.split())
+    assert sql.endswith(
+        "ON CONFLICT (source_id, run_id, device_id, seq, kind, detected_at) DO NOTHING")
+
+
 def test_device_state_has_the_out_of_order_guard():
     """database contract: a late event never overwrites newer state."""
     sql = " ".join(db_rows.DEVICE_STATE_SQL.split())

@@ -15,7 +15,7 @@ TS_PATTERN = schema()["properties"]["ts"]["pattern"]
 
 
 def headers(line_no=1, flags=(), now=None):
-    return dict(conn.headers_for(conn.base_headers("c-0001"), line_no, flags, now))
+    return dict(conn.headers_for(conn.base_headers("c-0001"), "r-20261101-1711-a7f3c2", line_no, flags, now))
 
 
 def test_every_live_header_is_present():
@@ -26,7 +26,7 @@ def test_every_live_header_is_present():
 def test_the_constant_values_come_from_the_contract():
     h = headers()
     assert h["source_id"] == conn.SOURCE_ID.encode()
-    assert h["run_id"] == conn.RUN_ID.encode()
+    assert h["run_id"] == b"r-20261101-1711-a7f3c2"   # per line, from the run tracker
     assert h["connection_id"] == b"c-0001"
     assert h["origin"] == b"live"
 

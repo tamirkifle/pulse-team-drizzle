@@ -53,13 +53,14 @@ CREATE TABLE device_state (
 
 -- ----------------------------------------------------------- quality_events
 -- Data-quality observations from Flink: late, duplicate, gap_pending, gap_closed.
+-- Insert-only; when each kind is written is in the database contract.
 CREATE TABLE quality_events (
     source_id    text        NOT NULL,
     run_id       text        NOT NULL,
     device_id    text        NOT NULL,
-    seq          integer     NOT NULL,   -- for a gap, the first missing seq
+    seq          integer     NOT NULL,   -- the seq the row is about; a gap has one row per missing seq
     kind         text        NOT NULL,
-    detected_at  timestamptz NOT NULL,
+    detected_at  timestamptz NOT NULL,   -- an event time, never the wall clock
     CONSTRAINT quality_events_key UNIQUE (source_id, run_id, device_id, seq, kind, detected_at)
 );
 SELECT create_hypertable('quality_events', by_range('detected_at', INTERVAL '1 day'));
@@ -118,15 +119,15 @@ CREATE TABLE ingest_ledger (
 SELECT create_hypertable('ingest_ledger', by_range('logged_at', INTERVAL '1 day'));
 
 -- ----------------------------------------------------------- control_record
--- The emulator's ground truth for a run. Writer: the reconciliation job, at run end.
+-- The emulator's ground truth for a run. Writer: the reconciliation job, on every pass.
 CREATE TABLE control_record (
     source_id    text        NOT NULL,
     run_id       text        NOT NULL,
     recorded_at  timestamptz NOT NULL,   -- the entry's own timestamp, set by the emulator
     record_kind  text        NOT NULL,   -- lifecycle, control or anomaly
     scenario     text,
-    anomaly_id   text,
+    anomaly_id   text        NOT NULL,
     details      jsonb       NOT NULL,
     coverage     text,                   -- seen / not_seen, set by reconciliation
-    PRIMARY KEY (source_id, run_id, recorded_at, record_kind)
+    PRIMARY KEY (source_id, run_id, recorded_at, anomaly_id)  -- entries can share a millisecond
 );

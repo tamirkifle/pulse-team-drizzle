@@ -51,13 +51,27 @@ A contract changes like code:
 
 ## Status
 
-Every contract is **v0, a proposed starting point** (2026-10-15).
+Every contract is at **v1** (X-02, #38); `raw-events` and `ingest-ledger` are at v1.1 (ING-09, #14). Each one ends with **Decisions (v1)**, the
+answers to its v0 open questions.
+
+| contract | version |
+|---|---|
+| [data-dictionary.md](data-dictionary.md) | v1 · 2026-10-29 |
+| [source.md](source.md) | v1 · 2026-10-29 |
+| [raw-events.md](raw-events.md) | v1.1 · 2026-11-01 (runs found by the connector) |
+| [ingest-ledger.md](ingest-ledger.md) | v1.1 · 2026-11-01 (`run_started` fields) |
+| [valid-events.md](valid-events.md) | v1 · 2026-10-29 |
+| [dlq-events.md](dlq-events.md) | v1 · 2026-10-29 |
+| [database.md](database.md) | v1 · 2026-10-21, live counts changed 2026-10-29 |
+| [dashboards.md](dashboards.md) | v1 · 2026-10-21, live counts changed 2026-10-29 |
+| [metrics.md](metrics.md) | v1 · 2026-10-29 |
 
 A pod may amend its own contract when it has a reason. For example, Storage &
 Serving may change a table shape for a query it needs. Follow the change process
 when you do.
 
-Each contract ends with **Open questions**. Settle them in the PR that answers them.
+A new open question goes in an **Open questions** section of its contract. Settle it
+in the PR that answers it, and bump the version.
 
 ## Index
 

@@ -7,8 +7,10 @@
 records its own connection life in `ingest-ledger`
 (`docs/contracts/ingest-ledger.md`). `validator/validator.py` reads `raw-events`
 and splits it into `valid-events` and `dlq-events` — see
-[`validator/README.md`](validator/README.md). Both run from the shared `pulse-py`
-image (`Dockerfile`, ADR-0004).
+[`validator/README.md`](validator/README.md). `ingest_sink/ingest_sink.py` copies
+`dlq-events` and `ingest-ledger` into the `dlq_events` and `ingest_ledger` tables, so
+rejected lines and our own outages can be inspected in SQL. All three run from the shared
+`pulse-py` image (`Dockerfile`, ADR-0004).
 
 Three rules shape every line of it:
 
@@ -30,7 +32,7 @@ travels as Kafka headers.
 | Header | Value |
 |---|---|
 | `source_id` | `SOURCE_ID`, default `emu-1` |
-| `run_id` | `RUN_ID`, default `warmup` until ING-09 announces a run |
+| `run_id` | per line: the run the connector found for that line (`runs.py`, [Runs](../../docs/contracts/raw-events.md#runs)); `warmup` before the first run |
 | `connection_id` | `c-<instance>-0001`, incremented per TCP connection, prefixed with the connector instance so it stays unique across restarts |
 | `line_no` | position in its connection, from 1 |
 | `ingested_at` | UTC with milliseconds, set when the line was framed |
@@ -93,5 +95,19 @@ points.
 ## Not here yet
 
 `ING-03` the `/status` watchdog, `eviction_detected` and `gap` records ·
-`ING-06` DLQ replay · `ING-07` `/metrics` · `ING-09` `pulsectl run start` and
-per-device run switching.
+`ING-06` DLQ replay · `ING-07` `/metrics`.
+
+## Runs (ING-09)
+
+`runs.py` decides each line's run from three byte scans (`device_id`, `seq`, `ts`):
+per device, `seq` falling while `ts` rises starts a run, and old-run late events keep
+their run. The rule and its limits are in
+[raw-events.md#runs](../../docs/contracts/raw-events.md#runs).
+
+- **Start a run:** `make run-start PROFILE=soak-200` prints the new `run_id`
+  (`pulsectl run start`; exit 1 if no `run_started` arrives within 30 s, 2 if Kafka or the
+  emulator cannot be reached).
+- **Restart:** the connector continues the last run in `ingest-ledger`, and starts a
+  new one if the emulator's profile changed while it was down.
+- **Check it:** `python -m pytest tests/smoke/test_run_boundaries.py -m smoke -s`
+  with the stack up (T2.5, about a minute; `RUN_BOUNDARY_OLD_RUN_S=600` for T2.4).

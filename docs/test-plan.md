@@ -135,7 +135,7 @@ inserts rows straight into TimescaleDB.
 |---|---|---|
 | T2.1 Each scenario | `dropout`, `corrupt` mixed, `late`, `schema-change`, 5 runs each | 0 unexplained; each injected anomaly matched by seq |
 | T2.2 Combined | Inject `combined` | The same, and late events inside the rename window carry the old names and are not sent to the DLQ for schema |
-| T2.3 Duplicates | Re-produce 1,000 raw records, then restart the Flink TaskManager | Stored count unchanged; duplicate count = 1,000 plus the replayed ones |
+| T2.3 Duplicates | Re-produce 1,000 raw records, then restart the Flink TaskManager | Stored count unchanged; duplicate count = 1,000, also after the restart |
 | T2.4 Profile change mid-run | `POST /profile soak-200` at 10 min | A new run, and no false gap from old-pass stragglers |
 | T2.5 Late across a profile change | Inject `late`, then `POST /profile` within 5 s | Old-run late events land in the old run |
 | T2.6 Reset with late pending | Inject `late` with count 10, then `POST /reset` within 1 s | Held events become O7, not unexplained |
