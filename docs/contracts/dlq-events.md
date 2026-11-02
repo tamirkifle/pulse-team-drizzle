@@ -70,7 +70,7 @@ Truncated JSON:
 {"dlq_id": "emu-1:c-3f9a21bc-0001:812", "raw_line": "{\"device_id\": \"pulse-dev-006\", \"ts\":",
  "reason_code": "malformed_json", "rule": "json",
  "detail": [{"reason_code": "malformed_json", "rule": "json", "message": "Expecting value: line 1 column 37 (char 36)"}],
- "device_id": "pulse-dev-006", "seq": null, "source_id": "emu-1", "run_id": "r-20261015-180000",
+ "device_id": "pulse-dev-006", "seq": null, "source_id": "emu-1", "run_id": "r-20261015-1800-3f9a21",
  "connection_id": "c-3f9a21bc-0001", "line_no": 812, "ingested_at": "2026-10-15T18:00:40.100Z", "origin": "live",
  "replay_of": null, "flags": null, "validated_at": "2026-10-15T18:00:40.104Z", "contract_version": "4346cc5e5b88"}
 ```

@@ -5,6 +5,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SCHEMA = ROOT / "emulator" / "schema.json"
 SAMPLES = ROOT / "emulator" / "sample-payloads"
 
+# connector.py imports its sibling runs.py, as it does in the pulse-py image (/app)
+sys.path.insert(0, str(ROOT / "src" / "ingestion"))
+
 
 def load(path, name):
     """Import a module by path. Needed because some tool folders are hyphenated."""

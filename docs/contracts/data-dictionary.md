@@ -37,8 +37,11 @@ only adds lineage.
 | `battery_pct` | number | % | no | emulator | TCP line | Range 5–100 |
 | `activity` | string | — | no | emulator | TCP line | `rest`, `walk` or `run` |
 | `source_id` | string | — | no | connector | `raw-events` header | The emulator instance. `emu-1` for our single emulator. |
-| `run_id` | string | — | no | connector | `raw-events` header | Identifies one run, which starts with `POST /profile`. Minted by `pulsectl run start` (`r-YYYYMMDD-HHMMSS`); `warmup` before the first run ([raw-events](raw-events.md#runs)). |
+| `run_id` | string | — | no | connector | `raw-events` header | Identifies one run, which starts with `POST /profile` or an emulator restart. Minted by the connector when it finds the run (`r-YYYYMMDD-HHMM-<6 hex>`); `warmup` before the first run ([raw-events](raw-events.md#runs)). |
 | `previous_run_id` | string | — | yes | connector | `ingest-ledger` | The run that a `run_started` event ends |
+| `first_ts` | string (timestamp) | UTC | yes | connector | `ingest-ledger` | On `run_started`: the emulator `ts` of the line that started the run, or of the control-record `profile` entry when `cause` is `restart_check` |
+| `first_device` | string | — | yes | connector | `ingest-ledger` | On `run_started`: the device whose reset started the run. `null` for `restart_check`. |
+| `cause` | string | — | yes | connector | `ingest-ledger` | On `run_started`: `seq_reset` (found in the stream) or `restart_check` (a profile change while the connector was down) |
 | `connection_id` | string | — | no | connector | `raw-events` header | One TCP connection to the emulator, for example `c-0007` |
 | `line_no` | integer | — | no | connector | `raw-events` header | Position of the line within its connection, from 1. Gives arrival order. |
 | `ingested_at` | string (ISO-8601) | UTC | no | connector | `raw-events` header | When the connector framed the complete line |
