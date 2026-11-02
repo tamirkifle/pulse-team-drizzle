@@ -1,6 +1,6 @@
 # Contract: dlq-events
 
-**Version:** v0 · Proposed starting point (2026-10-15)
+**Version:** v1 · 2026-10-29 (open questions settled, see [Decisions](#decisions-v1) and [L-contracts-v1](../decisions/log.md))
 **Producer:** Ingestion (validator) · **Consumers:** Ingestion (ingest sink into the `dlq_events` table; replay)
 **Decided by:** [ADR-0001](../decisions/adr/0001-ingest-boundary.md), [ADR-0009](../decisions/adr/0009-dlq-replay-path.md), [L-failures](../decisions/log.md)
 
@@ -28,7 +28,7 @@ fix (M2).
 | `reason_code` | string | — | no | The first failure ([values](data-dictionary.md#values)) |
 | `rule` | string | — | no | A JSON pointer to the failed rule in `schema.json`, or `json` for a parse failure |
 | `detail` | array | — | no | Every failure found: `{"reason_code", "rule", "message"}` |
-| `device_id` | string | — | yes | Taken from the parsed object if it parsed, else from the byte scan, else null |
+| `device_id` | string | — | yes | Taken from the parsed object if it parsed, else from the byte scan ([L-keys](../decisions/log.md)), else null |
 | `seq` | integer | — | yes | From the parsed object, if readable |
 | `source_id` | string | — | no | Copied from the raw-events header |
 | `run_id` | string | — | no | Copied from the raw-events header |
@@ -49,6 +49,9 @@ fix (M2).
 - **A renamed field fails twice.** It gives `missing_field` (for example
   `heart_rate_bpm` is absent) and `unknown_field` (`hr_bpm` is present). That double
   failure is how schema drift is recognised.
+- **A value outside an allowed set is `bad_pattern`.** For example an `activity`
+  that is not `rest`, `walk` or `run` gives `rule` `/properties/activity/enum`. There
+  is no separate code for an enum.
 - **A late event never lands here.** Being late is not a schema failure.
 - **Replay semantics** are in [ADR-0009](../decisions/adr/0009-dlq-replay-path.md):
   - an operator re-publishes `raw_line` to `raw-events` with `origin=dlq_replay` and
@@ -66,8 +69,8 @@ Truncated JSON:
 ```json
 {"dlq_id": "emu-1:c-3f9a21bc-0001:812", "raw_line": "{\"device_id\": \"pulse-dev-006\", \"ts\":",
  "reason_code": "malformed_json", "rule": "json",
- "detail": [{"reason_code": "malformed_json", "rule": "json", "message": "Expecting value: line 1 column 36"}],
- "device_id": "pulse-dev-006", "seq": null, "source_id": "emu-1", "run_id": "r-20261015-1",
+ "detail": [{"reason_code": "malformed_json", "rule": "json", "message": "Expecting value: line 1 column 37 (char 36)"}],
+ "device_id": "pulse-dev-006", "seq": null, "source_id": "emu-1", "run_id": "r-20261015-180000",
  "connection_id": "c-3f9a21bc-0001", "line_no": 812, "ingested_at": "2026-10-15T18:00:40.100Z", "origin": "live",
  "replay_of": null, "flags": null, "validated_at": "2026-10-15T18:00:40.104Z", "contract_version": "4346cc5e5b88"}
 ```
@@ -88,17 +91,26 @@ A schema-change line:
  "reason_code": "missing_field", "rule": "/required",
  "detail": [{"reason_code": "missing_field", "rule": "/required", "message": "'heart_rate_bpm' is a required property"},
             {"reason_code": "missing_field", "rule": "/required", "message": "'spo2_pct' is a required property"},
-            {"reason_code": "unknown_field", "rule": "/additionalProperties", "message": "'hr_bpm', 'spo2' were unexpected"}],
+            {"reason_code": "unknown_field", "rule": "/additionalProperties", "message": "Additional properties are not allowed ('hr_bpm', 'spo2' were unexpected)"}],
  "device_id": "pulse-dev-004", "seq": 6, "...": "envelope as above"}
 ```
 
-## Open questions
+The `detail` messages above are what the validator writes for these lines; they
+come verbatim from `jsonschema` and from Python's JSON parser.
 
-- **One record per line with all failures, or one record per failed rule?** v0
-  proposes one per line, with all failures in `detail`.
-- **Should `device_id` from the byte scan be trusted** for attribution in the health
-  view? Measured malformed lines always contained the right id, but this is not
-  guaranteed.
+## Decisions (v1)
+
+The two v0 open questions, settled on 2026-10-29 ([L-contracts-v1](../decisions/log.md)):
+
+- **One record per rejected line,** with every failure in `detail` (see [Rules](#rules)).
+  The validator does this, and `tests/unit/test_validator.py` checks it on the three
+  examples above.
+- **`device_id` from the byte scan is used for attribution,** in the health view and in
+  reconciliation. The scan was decided in [L-keys](../decisions/log.md), and malformed
+  lines carry the id as text ([emulator behaviour](../emulator-behaviour.md#injected-failures-in-practice)),
+  including ids above 999 ([L-ids](../decisions/log.md)). A wrong id would not hide:
+  reconciliation matches each DLQ record to an anomaly in the control record, so a
+  mismatch shows up as unexplained.
 
 ## Changing this contract
 

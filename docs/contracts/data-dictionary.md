@@ -1,5 +1,7 @@
 # Data dictionary
 
+**Version:** v1 · 2026-10-29 ([L-contracts-v1](../decisions/log.md))
+
 This is every field name used at every layer of Pulse: Kafka headers, message
 values, ledger events, database columns and metric labels. The other contracts use
 only names from this file. To add a name, add it here first, in the same PR, with a
@@ -88,7 +90,7 @@ only adds lineage.
 | `recorded_at` | string (timestamp) | UTC | no | emulator | `control_record` table | The control-record entry's own timestamp (the emulator's clock) |
 | `record_kind` | string | — | no | emulator | `control_record` table | `lifecycle`, `control` or `anomaly` |
 | `scenario` | string | — | yes | emulator | `control_record` table | The injected scenario |
-| `anomaly_id` | string | — | yes | emulator | `control_record` table | The id an inject call returns, for example `a-0007` |
+| `anomaly_id` | string | — | no | emulator | `control_record` table | The entry's id, for example `a-0007`. Every entry has one, lifecycle and control entries too |
 | `details` | object | — | no | emulator | `control_record` table | The entry's details, including `first_missing_seq`, `last_missing_seq` and `seq_replaced` |
 | `coverage` | string | — | yes | reconciliation | `control_record` table | `seen`, or `not_seen` when an anomaly was injected while we were not connected |
 | `result` | string | — | no | validator | metric label | `valid` or `dlq` |
@@ -118,7 +120,7 @@ only adds lineage.
 | `unknown_field` | A field not in the schema is present (for example `hr_bpm`) |
 | `wrong_type` | A field has the wrong type |
 | `out_of_range` | A value is outside the schema's range |
-| `bad_pattern` | A string does not match its pattern (for example `device_id` or `ts`) |
+| `bad_pattern` | A string does not match its pattern (for example `device_id` or `ts`), or is not one of its allowed values (`activity`) |
 
 **`outcome`** ([ADR-0002](../decisions/adr/0002-correctness-model.md))
 
