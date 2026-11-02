@@ -56,7 +56,8 @@
           "value": [
             "$__all"
           ]
-        }
+        },
+        "allValue": "SELECT device_id FROM telemetry_1m"
       },
       {
         "name": "activity",
@@ -109,12 +110,13 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "none",
+          "unit": "suffix: bpm",
           "displayName": "${__field.labels.device_id}",
           "custom": {
             "lineWidth": 2,
             "fillOpacity": 0,
-            "showPoints": "never"
+            "showPoints": "never",
+            "insertNulls": 120000
           }
         },
         "overrides": []
@@ -161,12 +163,13 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "none",
+          "unit": "suffix: bpm",
           "displayName": "${__field.labels.activity}",
           "custom": {
             "lineWidth": 2,
             "fillOpacity": 0,
-            "showPoints": "never"
+            "showPoints": "never",
+            "insertNulls": 120000
           }
         },
         "overrides": []
@@ -208,7 +211,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "SELECT activity AS \"Activity\",\n       round((sum(avg_heart_rate_bpm * samples) / sum(samples))::numeric, 0) AS \"Avg heart rate (bpm)\"\nFROM telemetry_1m\nWHERE run_id = '$run' AND device_id IN ($device) AND activity IN ($activity)\nGROUP BY 1\nORDER BY 2"
+          "rawSql": "SELECT activity AS \"Activity\",\n       round((sum(avg_heart_rate_bpm * samples) / sum(samples))::numeric, 0) AS \"Avg heart rate (bpm)\"\nFROM telemetry_1m\nWHERE run_id = '$run' AND device_id IN ($device) AND activity IN ($activity)\n  AND $__timeFilter(bucket)\nGROUP BY 1\nORDER BY 2"
         }
       ],
       "fieldConfig": {
@@ -226,7 +229,8 @@
           },
           "color": {
             "mode": "thresholds"
-          }
+          },
+          "unit": "suffix: bpm"
         },
         "overrides": []
       },

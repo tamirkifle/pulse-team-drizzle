@@ -58,7 +58,7 @@ only adds lineage.
 | `stored_at` | string (timestamp) | UTC | no | database | `telemetry` table | Insert or update time, from `clock_timestamp()` (not `now()`, which is the transaction start) |
 | `last_seen_at` | string (timestamp) | UTC | no | database | `device_state` table | When the latest event for this device was stored. Used for the active/silent status. |
 | `kind` | string | — | no | Flink | `quality_events` table | `late`, `duplicate`, `gap_pending` or `gap_closed` |
-| `detected_at` | string (timestamp) | UTC | no | Flink | `quality_events` table | When Flink observed the quality event |
+| `detected_at` | string (timestamp) | UTC | no | Flink | `quality_events` table | An event time, never the wall clock: the `ts` of the event the row is about, or for `gap_pending` the `ts` of the event that revealed the gap ([database](database.md#quality_events)) |
 | `outcome` | string | — | no | reconciliation | `reconciliation` table | One of the outcomes in [Values](#values) |
 | `evidence` | string | — | yes | reconciliation | `reconciliation` table | What proved the outcome, for example a `dlq_id`, a ledger `gap`, or a control-record entry |
 | `bucket` | string (timestamp) | UTC | no | database | `telemetry_1m` | Start of the 1-minute bucket, by `ts` |

@@ -1,0 +1,3 @@
+# Only for CI's processing-py310 job (REL-09), so it can import the Flink jobs.
+# Same version as infra/flink/Dockerfile: change both together.
+apache-flink==1.20.0
