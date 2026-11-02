@@ -22,7 +22,7 @@ pytestmark = [
 
 # Every default-profile service with a healthcheck. The connector has none yet
 # (deployment.md, open question), so it only has to be running.
-HEALTHY = {"emulator", "kafka", "flink-jobmanager", "flink-taskmanager",
+HEALTHY = {"emulator", "kafka", "ingest-sink", "flink-jobmanager", "flink-taskmanager",
            "timescaledb", "prometheus", "grafana"}
 
 
