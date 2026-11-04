@@ -87,10 +87,14 @@ $KAFKA/kafka-console-consumer.sh $BS --topic raw-events \
 
 printf '\n  which devices each partition owns:\n'
 # read each partition on its own: a --from-beginning consume with --max-messages
-# drains one partition first and would show a biased sample
+# drains one partition first and would show a biased sample. The last 200 of
+# each, not the earliest, so an old volume (lines from before today's keys)
+# does not need a `make down -v` first.
+end_of() { printf '%s\n' "$offsets" | awk -F: -v p="$1" '$2 == p {print $3}'; }
 roster=$(for p in 0 1 2; do
+  e=$(end_of "$p"); o=$(( ${e:-0} > 200 ? ${e:-0} - 200 : 0 ))
   $KAFKA/kafka-console-consumer.sh $BS --topic raw-events \
-    --partition "$p" --offset earliest --max-messages 200 --timeout-ms 20000 \
+    --partition "$p" --offset "$o" --max-messages 200 --timeout-ms 20000 \
     --property print.key=true --property print.value=false 2>/dev/null \
   | sort -u | sed "s/^/$p /"
 done)
@@ -147,10 +151,15 @@ takeaway "All metadata rides on headers, and the value was not touched. Even a g
 segment "3/5  The value is still a valid event"
 PY=.venv/bin/python
 [ -x "$PY" ] || PY=python3
-$PY -m pytest tests/smoke/test_stack.py \
-    -k "satisfies_the_contract or lifecycle_is_in_the_ledger" -q 2>&1 | sed 's/^/  /'
-rc=${PIPESTATUS[0]}
-assert "the two contract smoke tests pass" test "$rc" -eq 0
+if ! $PY -c "import pytest, confluent_kafka" 2>/dev/null; then
+  bad "pytest is not installed for $PY"
+  printf '  python3 -m venv .venv && .venv/bin/pip install -r tests/requirements.txt -r src/ingestion/requirements.txt\n'
+else
+  $PY -m pytest tests/smoke/test_stack.py \
+      -k "satisfies_the_contract or lifecycle_is_in_the_ledger" -q 2>&1 | sed 's/^/  /'
+  rc=${PIPESTATUS[0]}
+  assert "the two contract smoke tests pass" test "$rc" -eq 0
+fi
 
 takeaway "This is why the metadata cannot go in the value: schema.json is additionalProperties:false, so one extra field and the line stops being an event the rest of the pipeline recognises. That test is the guard on this decision."
 
@@ -183,19 +192,22 @@ show_ledger_tail() {
   | format_ledger
 }
 
-printf '  the two records the smoke test reads, at the head of the topic:\n'
-first_two=$($KAFKA/kafka-console-consumer.sh $BS --topic ingest-ledger \
-              --from-beginning --max-messages 2 --timeout-ms 15000 2>/dev/null)
-printf '%s\n' "$first_two" | format_ledger
-assert "the first record is connector_started" \
-       grep -q '"event": "connector_started"' <<<"$(printf '%s' "$first_two" | head -1)"
-assert "the second record is stream_connected (the smoke test reads only these two)" \
-       grep -q '"event": "stream_connected"' <<<"$(printf '%s' "$first_two" | tail -1)"
-case "$first_two" in
+ledger_end() { $KAFKA/kafka-get-offsets.sh $BS --topic ingest-ledger 2>/dev/null | awk -F: '{print $3}'; }
+since_ledger() {   # every ledger record from offset $1 to the end
+  local n=$(( $(ledger_end) - $1 ))
+  [ "$n" -le 0 ] && return 0
+  $KAFKA/kafka-console-consumer.sh $BS --topic ingest-ledger \
+    --partition 0 --offset "$1" --max-messages "$n" --timeout-ms 15000 2>/dev/null
+}
+
+printf '  the last few records, from this connector process:\n'
+show_ledger_tail 3
+case "$(since_ledger $(( $(ledger_end) - 50 > 0 ? $(ledger_end) - 50 : 0 )))" in
   *'"logged_at"'*) ok "the timestamp field is logged_at, not ts" ;;
   *)               bad "logged_at is missing" ;;
 esac
 
+mark=$(ledger_end)
 conn_before=$(docker compose logs connector 2>&1 | grep -c 'connected to ')
 printf '\n  restarting the emulator to force a real disconnect ...\n'
 docker compose restart emulator >/dev/null 2>&1
@@ -203,17 +215,25 @@ assert "the connector reattached to the source" wait_for_reconnect
 conn_after=$(docker compose logs connector 2>&1 | grep -c 'connected to ')
 assert "it opened a new connection, not a resumed one" test "$conn_after" -gt "$conn_before"
 
-printf '\n  the tail of the ledger, which is what just happened:\n'
-show_ledger_tail 4
-ledger_tail=$($KAFKA/kafka-console-consumer.sh $BS --topic ingest-ledger \
-                --from-beginning --max-messages 200 --timeout-ms 10000 2>/dev/null | tail -4)
-case "$ledger_tail" in
+printf '\n  waiting for the gap record (10 s after the reconnect) ...\n'
+for _ in $(seq 1 30); do
+  since_ledger "$mark" | grep -q '"event": "gap"' && break
+  sleep 1
+done
+printf '\n  what the restart wrote to the ledger:\n'
+outage=$(since_ledger "$mark")
+printf '%s\n' "$outage" | format_ledger
+case "$outage" in
   *'"event": "stream_disconnected"'*) ok "the outage is recorded with a reason" ;;
-  *)                                  bad "no stream_disconnected record in the tail" ;;
+  *)                                  bad "no stream_disconnected record" ;;
 esac
-case "$ledger_tail" in
-  *'"event": "stream_connected"'*) ok "and so is the reconnect, under a new connection_id" ;;
-  *)                               bad "no reconnect record in the tail" ;;
+case "$outage" in
+  *'"event": "stream_connected"'*) ok "and so is the reconnect, under a new connection_id, with down_s" ;;
+  *)                               bad "no reconnect record" ;;
+esac
+case "$outage" in
+  *'"event": "gap"'*) ok "and a gap record says exactly which seqs we missed" ;;
+  *)                  bad "no gap record" ;;
 esac
 
 takeaway "This topic has one partition, so the order of the topic is the order of events. A seq gap across every device is either our outage or a source dropout, and only this timeline tells them apart - which is the precondition for M1, zero unexplained events."

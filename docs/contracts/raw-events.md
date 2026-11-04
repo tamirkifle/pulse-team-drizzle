@@ -1,6 +1,6 @@
 # Contract: raw-events
 
-**Version:** v1.1 · 2026-11-01: the connector finds runs in the stream and mints `run_id` (ING-09, [L-runs-detected](../decisions/log.md)). v1 settled by Chih-Liang Wang (2026-10-20), reviewed by Processing in X-02 (#38)
+**Version:** v1.2 · 2026-11-02: the run is also checked after every reconnect, `cause = reconnect_check` (ING-03, [L-ledger-gaps](../decisions/log.md)). v1.1 · 2026-11-01: the connector finds runs in the stream and mints `run_id` (ING-09, [L-runs-detected](../decisions/log.md)). v1 settled by Chih-Liang Wang (2026-10-20), reviewed by Processing in X-02 (#38)
 **Producer:** Ingestion (connector; DLQ replay is a second producer) · **Consumer:** Ingestion (validator)
 **Decided by:** [ADR-0001](../decisions/adr/0001-ingest-boundary.md), [ADR-0005](../decisions/adr/0005-event-log.md), [L-keys](../decisions/log.md) (Draft)
 
@@ -123,7 +123,13 @@ JSON parse) and decides each line's run per device, in this order:
 - **On restart** the connector reads the last `run_started` of its `source_id` from
   the ingest ledger and continues that run. If the control record holds a `profile`
   entry newer than that run's `first_ts`, it starts a new run with
-  `cause = restart_check`.
+  `cause = restart_check`. It also reads each device's last `seq` and `ts` in that run
+  from the tail of `raw-events`, so a device's first line is judged against them.
+- **After every reconnect** the connector checks whether the run changed while it was
+  away, because a device whose new `seq` already passed its old one shows no reset
+  line. A new emulator process (`events_emitted` fell) or a `profile` entry newer than
+  the run's `first_ts` moves every device to a new run at once, with
+  `cause = reconnect_check`.
 
 **Limits.**
 
@@ -136,9 +142,10 @@ JSON parse) and decides each line's run per device, in this order:
 - A profile change made while the connector is down, before any run was started,
   is not found: the emulator logs a `profile` entry at its own launch too.
   `pulsectl run start` exits 1 when no `run_started` arrives.
-- After a connector restart, an old-run late event that is a device's first line
-  sets that device's baseline, so its next new-run line reads as a reset and starts
-  an extra run. It needs a restart within 10 s of a profile change.
+- After a connector restart, a device missing from the `raw-events` tail (silent for
+  the last 60 s) has no baseline: if its first line is an old-run late event, its next
+  new-run line reads as a reset and starts an extra run. It needs a restart within
+  10 s of a profile change.
 - The restore reads `ingest-ledger`, which keeps 24 h. A connector restart more than
   24 h after the run's `run_started` restores `warmup`.
 

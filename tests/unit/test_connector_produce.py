@@ -36,6 +36,7 @@ def reset_stats():
     # the module object is shared with the other connector unit files
     conn.STATS.update(produced=0, dropped=0, delivery_errors=0)
     conn._last_drop.update(at=0.0, total=0)
+    conn._full.update(until=0.0)
 
 
 def test_the_value_reaches_kafka_byte_for_byte():
@@ -71,20 +72,51 @@ def test_the_drop_path_does_not_re_enter_send():
     assert p.produce_calls - before == 1
 
 
+def drop_one(p):
+    """A line dropped (both tries fail); the producer works again afterwards."""
+    p.raises = 2
+    assert conn.send(p, "raw-events", b"k", b"v") is False
+
+
 def test_drop_reports_are_rate_limited():
-    p = FakeProducer(raises=99)
-    conn.send(p, "raw-events", b"k", b"v")
+    p = FakeProducer()
+    drop_one(p)
     assert conn.report_drops(p, now=100.0) is True
-    conn.send(p, "raw-events", b"k", b"v")
+    drop_one(p)
     assert conn.report_drops(p, now=100.0 + conn.DROP_EVERY - 0.1) is False
     assert conn.report_drops(p, now=100.0 + conn.DROP_EVERY + 0.1) is True
 
 
 def test_an_unchanged_drop_count_is_not_reported_again():
-    p = FakeProducer(raises=99)
-    conn.send(p, "raw-events", b"k", b"v")
+    p = FakeProducer()
+    drop_one(p)
     assert conn.report_drops(p, now=100.0) is True
     assert conn.report_drops(p, now=1000.0) is False
+
+
+def test_a_report_that_fails_is_tried_again():
+    # #3 review: a failed report used to be marked as sent, so the drop went unreported
+    p = FakeProducer()
+    drop_one(p)
+    p.raises = 1
+    assert conn.report_drops(p, now=100.0) is False
+    assert conn.report_drops(p, now=100.1) is True
+
+
+def test_a_full_queue_waits_once_then_drops_without_waiting():
+    # #3 review: poll(0.2) per dropped line would stall the reader into an eviction
+    p = FakeProducer(raises=99)
+    for _ in range(5):
+        conn.send(p, "raw-events", b"k", b"v")
+    assert p.polls.count(0.2) == 1
+    assert conn.STATS["dropped"] == 5
+
+
+def test_ledger_records_do_not_count_as_produced():
+    p = FakeProducer()
+    conn.ledger(p, "stream_connected", connection_id="c-test-0001")
+    assert conn.STATS["produced"] == 0
+    assert len(p.sent) == 1
 
 
 def test_the_drop_report_carries_the_running_total():
@@ -111,8 +143,33 @@ def test_a_ledger_record_carries_the_contract_fields():
     assert p.sent[0]["key"] == conn.SOURCE_ID.encode()
 
 
+class FakeErr:
+    def __init__(self, code):
+        self._code = code
+
+    def code(self):
+        return self._code
+
+
+class FakeMsg:
+    def __init__(self, topic):
+        self._topic = topic
+
+    def topic(self):
+        return self._topic
+
+
 def test_delivery_errors_are_counted():
-    conn._delivery_report(None, object())
+    conn._delivery_report(None, FakeMsg("raw-events"))
     assert conn.STATS["delivery_errors"] == 0
-    conn._delivery_report("broker down", object())
+    conn._delivery_report(FakeErr(-195), FakeMsg("raw-events"))     # broker transport failure
     assert conn.STATS["delivery_errors"] == 1
+    assert conn.STATS["dropped"] == 0
+
+
+def test_an_expired_raw_line_counts_as_a_drop():
+    # #3 review: a line that expired in the queue (message.timeout.ms) is lost too
+    conn._delivery_report(FakeErr(conn._MSG_TIMED_OUT), FakeMsg("raw-events"))
+    conn._delivery_report(FakeErr(conn._MSG_TIMED_OUT), FakeMsg("ingest-ledger"))
+    assert conn.STATS["delivery_errors"] == 2
+    assert conn.STATS["dropped"] == 1

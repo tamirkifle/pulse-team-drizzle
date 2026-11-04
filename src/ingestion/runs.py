@@ -85,6 +85,37 @@ class RunTracker:
         then the emulator ts of the profile change that started it."""
         return self._start(cause, first_ts.encode() if first_ts else None)
 
+    def seed(self, device, run, seq, ts):
+        """A device's state from before a connector restart (the raw-events tail,
+        ING-03), so its next line is judged against its real last seq."""
+        self._devices[device] = _Device(run, seq, ts)
+
+    def snapshot(self):
+        """{device: (run, highest in-order seq)}: where each device stood when a
+        connection was lost. The gap after the reconnect starts above it."""
+        return {d: (st.run, st.last_seq) for d, st in self._devices.items()}
+
+    def switch_all(self, cause, at_ts=None, forget=False):
+        """Every device moves to a new run at once: the run changed while we were
+        disconnected (ING-03), so no device will show a reset line if its new seq
+        already passed its old one.
+
+        at_ts is the run's first_ts: the profile change's emulator ts (or the new
+        emulator's launch entry), so a later profile change is still found. It
+        also keeps the straggler rule: an older line goes to the previous run.
+        forget=True (the emulator restarted, so nothing of the old run can still
+        arrive) drops every device instead."""
+        start = self._start(cause, at_ts.encode() if at_ts else None)
+        if forget or at_ts is None:
+            self._devices.clear()
+            return start
+        t = at_ts.encode()
+        for st in self._devices.values():
+            st.prev_run, st.run = st.run, self.newest
+            st.reset_seq, st.reset_ts = 0, t
+            st.last_seq, st.last_ts = 0, t
+        return start
+
     def assign(self, device, seq, ts):
         """The run for one line -> (run_id, RunStart if this line started a run)."""
         if device is None:
