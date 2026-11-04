@@ -29,7 +29,11 @@ BAND_MARGIN_S = 0.5     # on top of connect-to-probe-end; well under the 4-8 s o
 
 
 def _secs(ts):
-    return datetime.fromisoformat(ts[:-1].decode()).replace(tzinfo=timezone.utc).timestamp()
+    """Unix time of a ts, or None if it is not a date (TS_RE checks widths only)."""
+    try:
+        return datetime.fromisoformat(ts[:-1].decode()).replace(tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return None
 
 
 class GapWindow:
@@ -50,7 +54,7 @@ class GapWindow:
         self._seen = {}                 # (device, run) -> [(seq, ts), ...]
 
     def observe(self, device, run, seq, ts, now):
-        if device is None or seq is None or ts is None:
+        if device is None or seq is None or ts is None or _secs(ts) is None:
             return
         if self.fresh_from is None:
             if now - self.first_line_at <= FRESH_PROBE_S:
@@ -62,11 +66,10 @@ class GapWindow:
     def _cut(self):
         """The registration moment, from above: the oldest probe ts within
         band_s of the newest. None before any line."""
-        try:
-            newest = _secs(max(self._probe))
-            return min(t for t in self._probe if _secs(t) >= newest - self.band_s)
-        except ValueError:
+        if not self._probe:
             return None
+        newest = _secs(max(self._probe))
+        return min(t for t in self._probe if _secs(t) >= newest - self.band_s)
 
     def _first_fresh(self, seen):
         """The lowest seq made after the registration, or None."""

@@ -177,3 +177,25 @@ def test_after_an_emulator_restart_a_device_that_is_gone_is_not_reported():
     out = w.finalize("B")
     assert list(out) == ["B"]
     assert out["B"]["not_seen_after"] == {} and out["B"]["devices_not_seen_again"] == 0
+
+
+BAD_TS = b"2026-99-99T10:00:00.000Z"    # matches TS_RE, not a date
+
+
+def test_a_ts_that_does_not_parse_does_not_move_the_cut():
+    # the bad line is in the probe; the cut stays on the fresh lines
+    w = window({"pulse-dev-001": ("r1", 100)})
+    feed(w, [("pulse-dev-001", "r1", 104, BAD_TS),
+             ("pulse-dev-001", "r1", 106, ts(106)),
+             ("pulse-dev-001", "r1", 103, ts(103))])    # late, older ts
+    feed(w, [("pulse-dev-001", "r1", 108, ts(108))], start=1001.0)
+    assert w.fresh_from == ts(106)
+    assert w.finalize("r1")["r1"]["missing"] == {"pulse-dev-001": [101, 105]}
+
+
+def test_a_ts_that_does_not_parse_does_not_shorten_a_window_that_ends_in_the_probe():
+    w = window({"pulse-dev-001": ("r1", 100)})
+    feed(w, [("pulse-dev-001", "r1", 106, ts(106)),     # fresh
+             ("pulse-dev-001", "r1", 104, BAD_TS),
+             ("pulse-dev-001", "r1", 103, ts(103))])    # late, older ts
+    assert w.finalize("r1")["r1"]["missing"] == {"pulse-dev-001": [101, 105]}
