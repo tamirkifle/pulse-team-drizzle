@@ -17,9 +17,9 @@ The Compose project is named `pulse`. All services share one bridge network,
 | `kafka` | `apache/kafka:3.9.0` (KRaft) | default | 29092:29092 (host clients); containers use `kafka:9092` | — | 1 GB (heap 512 MB) | `kafka-broker-api-versions.sh` | exists |
 | `topics` | `apache/kafka:3.9.0` (one-shot) | default | — | kafka healthy | 256 MB | runs once, then exits | exists |
 | `kafka-exporter` | `danielqsj/kafka-exporter:v1.10.0` (consumer lag per group) | default | — (Prometheus scrapes `kafka-exporter:9308`) | kafka healthy | 64 MB | `/healthz` | exists (REL-03) |
-| `connector` | `pulse-py:dev` | default | — | emulator healthy, topics done | 256 MB, 1 CPU | not yet | exists (ING-02, ING-08) |
+| `connector` | `pulse-py:dev` | default | — | emulator healthy, topics done | 256 MB, 1 CPU | `/metrics` answers | exists (ING-02, ING-08, ING-07) |
 | `console` | `pulse-console:dev` | `tools` | 8080:8080 | emulator healthy | 256 MB | — | exists |
-| `validator` | `pulse-py:dev` (same image as the connector) | default | — | kafka healthy, topics done | 256 MB | not yet (`/metrics` is ING-07) | exists (ING-04) |
+| `validator` | `pulse-py:dev` (same image as the connector) | default | — | kafka healthy, topics done | 256 MB | `/metrics` answers | exists (ING-04, ING-07) |
 | `ingest-sink` | `pulse-py:dev` (same image as the connector) | default | — | kafka, timescaledb healthy; topics done | 256 MB | `/metrics` answers | exists (ING-05) |
 | `flink-jobmanager` | `pulse-flink:1.20.0` (built from `infra/flink/`: `flink:1.20.0-java17` + PyFlink + Kafka connector 3.3.0-1.20) | default | 8082:8081 (Flink UI) | kafka healthy | 896 MB (Flink `process.size` 512 MB) | REST `/overview` | exists (REL-02) |
 | `flink-taskmanager` | `pulse-flink:1.20.0` (same image), 2 slots | default | — | flink-jobmanager healthy | 1.25 GB (Flink `process.size` 1 GB) | registered with the JobManager | exists (REL-02) |
@@ -68,8 +68,8 @@ Every source in the [metrics contract](../contracts/metrics.md) has a job in
 |---|---|---|---|
 | `kafka-exporter` | `kafka-exporter:9308` | `kafka_consumergroup_lag` per group and partition | up |
 | `flink` | `flink-jobmanager:9249`, `flink-taskmanager:9249` | busy time, backpressure, checkpoint duration, restarts | up |
-| `connector` | `connector:8000` | `pulse_connector_*`, `pulse_stage_delay_seconds{stage="ingest"}` | DOWN until ING-07 |
-| `validator` | `validator:8000` | `pulse_validator_*`, `pulse_stage_delay_seconds{stage="validate"}` | DOWN until ING-07 |
+| `connector` | `connector:8000` | `pulse_connector_*`, `pulse_stage_delay_seconds{stage="ingest"}` | up |
+| `validator` | `validator:8000` | `pulse_validator_*`, `pulse_stage_delay_seconds{stage="validate"}` | up |
 | — | reconciliation job | `pulse_reconciliation_unexplained` | added with PRC-05 |
 
 `kafka_consumergroup_lag` is `-1` for a partition where the group has no committed
@@ -142,5 +142,3 @@ shared by the JobManager and the TaskManager, so a killed TaskManager (F2) can r
 
 - **Image version** for Spark (REL-05) needs to be pinned, and it must be multi-arch,
   because the team has both Apple Silicon and x86 laptops. Everything else is pinned above.
-- **Connector and validator `/metrics` port.** The scrape config expects port 8000 in
-  both containers (ING-07). Their targets show DOWN until then.

@@ -21,8 +21,8 @@ scrape_configs:
     static_configs:
       - targets: ["flink-jobmanager:9249", "flink-taskmanager:9249"]
 
-  # pulse_connector_* and pulse_validator_*, plus pulse_stage_delay_seconds.
-  # DOWN until ING-07 serves /metrics on port 8000 in both containers.
+  # pulse_connector_* and pulse_validator_*, plus pulse_stage_delay_seconds,
+  # on port 8000 in both containers (ING-07).
   - job_name: connector
     static_configs:
       - targets: ["connector:8000"]

@@ -173,6 +173,14 @@ services:
       KAFKA_BOOTSTRAP: kafka:9092
       RAW_TOPIC: raw-events
       LEDGER_TOPIC: ingest-ledger
+      METRICS_PORT: "8000"
+    expose: ["8000"]                   # /metrics for Prometheus, on the compose network only
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:8000/metrics',timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
     networks: [pulse]
     mem_limit: 256m
     cpus: 1.0
@@ -195,10 +203,18 @@ services:
       DLQ_TOPIC: dlq-events
       GROUP_ID: pulse-validator
       SCHEMA_PATH: /app/schema.json
+      METRICS_PORT: "8000"
     volumes:
       # vendored and read-only: baking it into the image would make
       # contract_version name a schema nobody can see
       - ./emulator/schema.json:/app/schema.json:ro
+    expose: ["8000"]                   # /metrics for Prometheus, on the compose network only
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:8000/metrics',timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
     networks: [pulse]
     mem_limit: 256m
     restart: unless-stopped

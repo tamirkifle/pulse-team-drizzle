@@ -8,4 +8,5 @@ confluent-kafka==2.6.1
 jsonschema==4.23.0
 # ingest sink: Postgres client (binary wheel, no libpq build) and its /metrics endpoint
 psycopg[binary]==3.2.3
+# /metrics on every service (ING-07, docs/contracts/metrics.md)
 prometheus_client==0.21.0

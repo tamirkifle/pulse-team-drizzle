@@ -83,8 +83,9 @@ pytest tests/smoke                    # needs `make up`
 
 `tests/unit/test_connector*.py` execute this module by path at collection time,
 in an environment without `confluent-kafka`. So the `confluent_kafka` import
-stays inside `producer()`, signal handlers are registered inside `main()`, and
-nothing runs at import time.
+stays inside `producer()`, signal handlers are registered and `/metrics` is
+served inside `main()`, and nothing runs at import time. The metric objects are
+built at import, so `prometheus_client` is in `tests/requirements.txt`.
 
 ## Demo
 
@@ -95,7 +96,7 @@ points.
 ## Not here yet
 
 `ING-03` the `/status` watchdog, `eviction_detected` and `gap` records ·
-`ING-06` DLQ replay · `ING-07` `/metrics`.
+`ING-06` DLQ replay.
 
 ## Runs (ING-09)
 
@@ -111,3 +112,22 @@ their run. The rule and its limits are in
   new one if the emulator's profile changed while it was down.
 - **Check it:** `python -m pytest tests/smoke/test_run_boundaries.py -m smoke -s`
   with the stack up (T2.5, about a minute; `RUN_BOUNDARY_OLD_RUN_S=600` for T2.4).
+
+## Metrics (ING-07)
+
+The connector and the validator serve `GET /metrics` on port 8000 inside their
+containers, with the names in [metrics.md](../../docs/contracts/metrics.md).
+Prometheus scrapes them as the `connector` and `validator` jobs
+(`infra/prometheus/prometheus.yml`). The healthchecks hit the same endpoint.
+
+- **One registry per service** (`pulse_metrics.py`). The validator imports
+  `connector.py`, so with the default registry it would also serve the connector's series.
+- **`pulse_stage_delay_seconds{stage="ingest"}`** is `ingested_at − ts`. The `ts` comes
+  from the byte scan `runs.py` already does, so the socket thread still parses no JSON.
+  `stage="validate"` is `validated_at − ingested_at`, without replayed lines. A line with
+  no readable `ts` is not timed. A negative delay counts as 0.
+- **`pulse_connector_reconnects_total{reason}`** counts lost connections, not refused
+  connects. A server close is `source_closed`, unless `/status` says `running: false`,
+  which makes it `source_stopped`. Silence past `SILENCE_TIMEOUT_S` is `silent`. Anything
+  else is `error`. `evicted` stays 0 until the ING-03 watchdog.
+- **Check it:** `python -m pytest tests/smoke/test_metrics.py -m smoke` with the stack up.

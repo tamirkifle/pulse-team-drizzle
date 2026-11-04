@@ -6,7 +6,8 @@ Reads raw-events, applies emulator/schema.json, and writes every line on to
 valid-events or dlq-events. Processing never has to defend against malformed
 input, and nothing is ever dropped silently.
 
-Contracts: docs/contracts/valid-events.md, docs/contracts/dlq-events.md
+Contracts: docs/contracts/valid-events.md, docs/contracts/dlq-events.md,
+docs/contracts/metrics.md (ING-07, served on :8000/metrics)
 
 Design rules, in the order they constrain the code:
 
@@ -21,13 +22,15 @@ Design rules, in the order they constrain the code:
   4. Offsets are committed only after the produced records are flushed. A crash
      therefore re-validates, it never loses a line.
 
-Not here, and why: the alias map (replay only - ING-06), /metrics (ING-07) and
-the ingest sink into Postgres (ING-05). See README.md.
+Not here, and why: the alias map (replay only - ING-06) and the ingest sink
+into Postgres (ING-05). See README.md.
 """
 import base64, hashlib, json, os, pathlib, signal, sys, threading, time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from connector import device_of, iso_ms   # the same byte scan raw-events keyed on
+from prometheus_client import Counter
+from pulse_metrics import delay_histogram, observe_delay, registry, serve
 
 BOOTSTRAP   = os.getenv("KAFKA_BOOTSTRAP", "localhost:29092")
 RAW_TOPIC   = os.getenv("RAW_TOPIC", "raw-events")
@@ -59,6 +62,18 @@ _STOP = threading.Event()
 # missing_field, not unknown_field.
 CODE_ORDER = ["malformed_json", "not_object", "missing_field", "unknown_field",
               "wrong_type", "out_of_range", "bad_pattern"]
+
+# contracts/metrics.md. Every label value exists from the start, so a panel
+# shows 0 rather than No data.
+REG    = registry()
+EVENTS = Counter("pulse_validator_events", "Lines validated, by result", ["result"], registry=REG)
+DLQ    = Counter("pulse_validator_dlq", "Lines sent to dlq-events, by reason_code",
+                 ["reason_code"], registry=REG)
+VALIDATE_DELAY = delay_histogram(REG, "validate")  # validated_at - ingested_at
+for _r in ("valid", "dlq"):
+    EVENTS.labels(result=_r)
+for _c in CODE_ORDER:
+    DLQ.labels(reason_code=_c)
 
 
 def log(*a):
@@ -183,12 +198,20 @@ def handle(p, msg, validator, contract_version):
     line = msg.value()
     env = envelope(msg.headers())
     obj, detail = failures(line, validator)
+    now = time.time()                   # one clock read for validated_at and the delay
     if detail:
-        rec, topic, counter = dlq_record(line, obj, detail, env, contract_version), DLQ_TOPIC, "dlq"
+        rec, topic, counter = dlq_record(line, obj, detail, env, contract_version, now), DLQ_TOPIC, "dlq"
     else:
-        rec, topic, counter = valid_record(obj, env, contract_version), VALID_TOPIC, "valid"
+        rec, topic, counter = valid_record(obj, env, contract_version, now), VALID_TOPIC, "valid"
     p.produce(topic, key=msg.key(), value=json.dumps(rec).encode())
     STATS[counter] += 1
+    EVENTS.labels(result=counter).inc()   # after produce: a BufferError counts nothing
+    if detail:
+        DLQ.labels(reason_code=rec["reason_code"]).inc()
+    # Replayed lines are left out: if ING-06 keeps the first pass's ingested_at,
+    # the delay is the time the line sat in the DLQ, not this stage's time.
+    if env["origin"] != "dlq_replay":
+        observe_delay(VALIDATE_DELAY, now, env["ingested_at"])
 
 
 def run(c, p, validator, contract_version):
@@ -218,6 +241,7 @@ def _on_signal(signum, frame_):
 def main():
     signal.signal(signal.SIGTERM, _on_signal)
     signal.signal(signal.SIGINT, _on_signal)
+    serve(REG)                          # first: /metrics answers while Kafka comes up
     from jsonschema import Draft7Validator
     schema, contract_version = load_schema()
     log(f"schema={SCHEMA_PATH} contract_version={contract_version} -> {BOOTSTRAP}")
