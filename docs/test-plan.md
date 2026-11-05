@@ -1,0 +1,152 @@
+# Test plan
+
+How we prove the success criteria, the two failure scenarios, the engine comparison
+and the profiling method. The targets are defined in
+[requirements](requirements.md#metrics). The rules for any measured run are in the
+[runbook](runbook.md), so they are not repeated here.
+
+Official numbers come from the demo laptop ([L-measure-env](decisions/log.md),
+Draft).
+
+## Acceptance checks
+
+### M1: zero unexplained events
+
+- **Procedure:**
+  1. `make reset`
+  2. `POST /profile soak-200` to start the run
+  3. 30 minutes of `soak-200`, with failures injected as in F1
+  4. Run the reconciliation job.
+- **Pass:** every expected seq of the run has exactly one outcome
+  ([ADR-0002](decisions/adr/0002-correctness-model.md)), and the counts of pipeline
+  loss and unexplained are both 0.
+- **Source of truth:** the control record, `raw-events`, `ingest-ledger` and the
+  database.
+
+### M2: invalid events isolated
+
+- **Procedure:** in the same run, compare the `dlq_events` rows with every
+  `corrupt` and `schema-change` anomaly in the control record, matched by
+  (device, seq) or `seq_replaced`.
+- **Pass:**
+  - 100 % of the injected invalid events that we received are in the DLQ, each with
+    a reason.
+  - After a replay, every renamed-field event is stored as O8.
+- **Source of truth:** the control record.
+
+### M3: p95 end-to-end delay ≤ 5 s
+
+- **Procedure:** a 30-min clean `soak-200` run. Compute the delay per row as
+  `stored_at − ts`, plus the live-view refresh bound (≤ 1 s)
+  ([metrics contract](contracts/metrics.md)).
+- **Pass:** the p95 over the run is ≤ 5 s, and the health view shows it.
+- **Note:** run latency acceptance and failure demos separately. One 120 s stall
+  alone can push the p95 over 5 s.
+
+### M4: agreed failures handled
+
+- **Procedure:** run F1 and F2 (below) 3 times each.
+- **Pass:**
+  - Each run shows detection on the health view within 2 min.
+  - The documented recovery steps work.
+  - Detection and recovery times are recorded for every run.
+
+### M5: setup from a fresh clone ≤ 30 min
+
+- **Procedure:** a member who did not write the setup clones the repo on a clean
+  laptop and follows the README only, with a timer running.
+- **Pass:** the core stack is up and the live view shows data within 30 min.
+
+### M6: engine comparison
+
+See [engine comparison](#engine-comparison).
+
+- **Pass:** a written conclusion that reports delay and throughput on both engines.
+
+### M7: measured improvement
+
+See [profiling method](#profiling-method).
+
+- **Pass:** one bottleneck changed, and the same test reported before and after.
+
+## Failure scenarios
+
+Agreed on Oct 15 ([L-failures](decisions/log.md)).
+
+| | F1: bad-data burst | F2: component stop |
+|---|---|---|
+| **What** | 50 corrupt events (mixed) plus a 15 s schema change | The Flink TaskManager is killed mid-run |
+| **Detected by** | The DLQ count and reason panels | Consumer lag rises, and the live view goes stale on the health view |
+| **Impact** | Bad events are kept out of the live view, and the stream keeps flowing | The live view stops updating until Flink is back. Events keep landing in Kafka, so nothing is lost. |
+| **Recovery** | Bad events go to the DLQ. Renamed-field events are replayed after the rename is added to the validator's alias map ([ADR-0009](decisions/adr/0009-dlq-replay-path.md)). Corrupt events stay in the DLQ for inspection. | Flink restarts from its last checkpoint: no loss, and no duplicates stored |
+| **Target** | Detected in ≤ 2 min; recovery steps documented and timed over 3 runs | Detected in ≤ 2 min; recovery steps documented and timed over 3 runs |
+| **Pass** | 100 % of the injected invalid events we received are in the DLQ; replayed events are stored; 0 unexplained loss | 0 unexplained loss and 0 duplicates stored, checked by reconciliation |
+
+F1 recovery time runs from the first `dlq_at` of the burst to the `stored_at` of the
+last recovered row.
+
+## Engine comparison
+
+Agreed on Oct 15 ([L-comparison](decisions/log.md)). The comparison is time-boxed.
+
+- **Slice:** the 1-min average heart rate per device, computed from `valid-events`.
+- **Engines:** Flink and Spark Structured Streaming. Both read the same Kafka topic
+  from the same offsets, so the input is identical. Spark never reads the emulator.
+- **Load:** `soak-200` first, then a step load.
+- **Measures:** p50 and p95 delay, maximum sustained throughput, CPU and memory.
+- **Output:** a short written conclusion with the numbers. Add the numbers to
+  [benchmarks](benchmarks.md).
+
+## Profiling method
+
+Agreed on Oct 15 ([L-profiling](decisions/log.md)).
+
+1. **Baseline.** Run a 30-min `soak-200` and split the delay by stage, using the
+   carried timestamps in the [metrics contract](contracts/metrics.md).
+2. **Profile.** Use py-spy for the Python services, Flink metrics (busy time,
+   backpressure), `pg_stat_statements` for the database, and Prometheus.
+3. **Fix** the stage with the largest share of the p95 delay. Make one targeted
+   change.
+4. **Measure.** Run the same test 3 times before and 3 times after the change.
+   Report the p95 delay and the throughput.
+
+## Component tests
+
+These run against the real emulator and the Compose broker, except T2.9, which
+inserts rows straight into TimescaleDB.
+
+**Connector (Ingestion):**
+
+| Test | Setup | Pass when |
+|---|---|---|
+| T1.1 Clean | `soak-200`, 30 min | Raw lines match the lines the emulator sent (seq contiguous per device); 0 ledger outage intervals |
+| T1.2 Kafka down | `docker pause` Kafka for 120 s, then resume | The connector is never evicted (`connected_clients` stays 1); 0 seq gaps |
+| T1.3 Forced eviction | Stop the connector process past the eviction time, then continue it | The backlog drains, a new connection opens, and a ledger `gap` covers exactly the missing seqs |
+| T1.4 Emulator restart | Stop and start the emulator container | Reconnect with backoff, a ledger interval, and a new run seen downstream |
+| T1.5 Corrupt | Inject `corrupt` with count 50, mode `mixed` | The raw line count equals the lines sent, and malformed lines are byte-exact in `raw-events` |
+| T1.6 Oversize line | A fake TCP source sends one huge line (the emulator cannot) | Memory stays bounded; one record is flagged `oversize`; the next line is fine |
+| T1.7 Disconnect | The connector closes the socket for 5 s | A ledger interval of 5 s; missing ≈ 5 × rate across all devices |
+| T1.8 Run start | Launch, connect, `POST /profile soak-200` | Every device starts the run at seq 1, and earlier events are warm-up (O6) |
+| T1.9 Cost | `soak-200`, then the host ceiling | Connector CPU per event is measured |
+
+T1.3, T1.4 and T1.7 are automated in `tests/smoke/test_watchdog.py` (`make up` first).
+T1.7 uses the connector's test hook (`SIGUSR2`, on when `CONNECTOR_TEST_HOOKS=1`), and
+T1.3 runs only with `WATCHDOG_T13=1`, because it waits for a real eviction. Each
+checks the `gap` record against `raw-events`: the missing seqs must be exactly its ranges.
+
+**Correctness (Processing):**
+
+| Test | Setup | Pass when |
+|---|---|---|
+| T2.1 Each scenario | `dropout`, `corrupt` mixed, `late`, `schema-change`, 5 runs each | 0 unexplained; each injected anomaly matched by seq |
+| T2.2 Combined | Inject `combined` | The same, and late events inside the rename window carry the old names and are not sent to the DLQ for schema |
+| T2.3 Duplicates | Re-produce 1,000 raw records, then restart the Flink TaskManager | Stored count unchanged; duplicate count = 1,000, also after the restart |
+| T2.4 Profile change mid-run | `POST /profile soak-200` at 10 min | A new run, and no false gap from old-pass stragglers |
+| T2.5 Late across a profile change | Inject `late`, then `POST /profile` within 5 s | Old-run late events land in the old run |
+| T2.6 Reset with late pending | Inject `late` with count 10, then `POST /reset` within 1 s | Held events become O7, not unexplained |
+| T2.7 Connection gap plus anomaly | Disconnect for 5 s during a `corrupt` inject | Overlapping seqs become O5, and the anomaly is reported as "not seen" |
+| T2.8 DLQ replay (F1) | Inject `corrupt` count 50 plus `schema-change`, add the rename to the alias map, run `pulsectl dlq replay` | Every renamed row becomes O8; malformed lines stay O3 (a new DLQ record each, linked by `replay_of`); a second replay re-sends nothing |
+| T2.9 History under late events | `psql -U pulse -d pulse -f src/storage-serving/timescaledb/checks/late_history.sql` (rows inserted straight into `telemetry`, no emulator): events 5 s and 15 s late, a DLQ replay into a minute 10 min ago, and one 2 days ago | The 5 s and 15 s events are in their minute at once; the 10-min replay is in its minute after one run of the refresh policy; the 2-day replay is not, until a manual refresh over its range; every minute matches `telemetry`. Exit code 0 |
+
+The existing unit and contract tests (`tests/`) run in CI. CI produces no
+success-criteria numbers.

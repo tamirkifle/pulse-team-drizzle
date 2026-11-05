@@ -1,0 +1,512 @@
+# Pulse - Team Drizzle
+#
+#   docker compose up -d                      core: emulator, kafka, topics, connector,
+#                                             validator, ingest-sink, flink, timescaledb,
+#                                             prometheus, grafana
+#   docker compose --profile tools up -d      core + the operator console
+#   docker compose down -v                    stop and remove volumes
+#
+# Every published port binds to 127.0.0.1, so the stack is not reachable from the
+# LAN with its default passwords. Set BIND_ADDR=0.0.0.0 to open it on purpose.
+#
+# Memory ceilings are deliberate. Docker Desktop allocates its own limit,
+# separate from host RAM (check: docker info --format '{{.MemTotal}}').
+# Measured 2026-10-09 on an 8 GB laptop: Docker had only 3.83 GB to give.
+# The default profile's ceilings add up to about 5.2 GB; actual use must stay
+# under 3.5 GB (ADR-0008). Check with `make mem`.
+
+name: pulse
+
+# A second `make up` must not recreate anything that is running: a recreated Flink
+# loses its job, and a recreated connector reconnects to the emulator (#71). So an
+# unchanged image must keep its ID across builds:
+#   - Only one service in the default profile builds each shared image. Compose labels
+#     an image with the service that built it, so two services building one tag give it
+#     a new ID on every build. flink-jobmanager builds pulse-flink and connector builds
+#     pulse-py; the others only name the image. flink-client (tools profile) builds too,
+#     so `docker compose run flink-client` works on a fresh clone.
+#   - No build attestations. Docker Desktop otherwise adds a build record with a
+#     timestamp to the image. Every build sets provenance: false, but some Compose
+#     versions ignore it (5.3.0 does), so the Makefile also exports
+#     BUILDX_NO_DEFAULT_ATTESTATIONS=1. Use `make up`, not `docker compose up --build`.
+x-flink-image: &flink-image
+  image: pulse-flink:1.20.0
+
+x-flink-build: &flink-build
+  context: ./infra/flink
+  dockerfile: Dockerfile
+  provenance: false
+
+networks:
+  pulse:
+    driver: bridge
+
+volumes:
+  kafka-data:
+  control-record:
+  flink-checkpoints:
+  timescaledb-data:
+  prometheus-data:
+  grafana-data:
+
+services:
+
+  # ---------------------------------------------------------------- source
+  # Mentor-owned black box, vendored unmodified in ./emulator so a fresh clone
+  # runs with no extra setup. CI verifies it against emulator/CHECKSUMS.sha256.
+  # Do not edit anything in that folder - see emulator/VENDORED.md.
+  emulator:
+    build:
+      context: ./emulator
+      dockerfile: Dockerfile
+      provenance: false
+    image: pulse-emulator:v1
+    container_name: pulse-emulator
+    command: >
+      python emulator.py
+      --host 0.0.0.0
+      --profile ${EMULATOR_PROFILE:-normal-10}
+      --seed ${EMULATOR_SEED:-42}
+      --control-record /control/control-record.jsonl
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${EMULATOR_DATA_PORT:-9000}:9000"
+      - "${BIND_ADDR:-127.0.0.1}:${EMULATOR_CONTROL_PORT:-9001}:9001"
+    volumes:
+      - control-record:/control
+    networks: [pulse]
+    mem_limit: 256m
+    cpus: 1.0
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:9001/status',timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  # ----------------------------------------------------------------- log
+  kafka:
+    image: apache/kafka:3.9.0          # multi-arch: works on Apple silicon and x86
+    container_name: pulse-kafka
+    ports:
+      # Host clients use localhost:29092 (EXTERNAL). Containers use kafka:9092.
+      - "${BIND_ADDR:-127.0.0.1}:${KAFKA_PORT:-29092}:29092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:${KAFKA_PORT:-29092}
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: ${KAFKA_HEAP:--Xmx512m -Xms512m}
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    networks: [pulse]
+    mem_limit: 1g
+    cpus: 2.0
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
+
+  # One-shot. Creates the four topics, then exits 0.
+  topics:
+    image: apache/kafka:3.9.0
+    container_name: pulse-topics
+    depends_on:
+      kafka: { condition: service_healthy }
+    volumes:
+      - ./infra/kafka/create-topics.sh:/create-topics.sh:ro
+    entrypoint: ["/bin/bash", "/create-topics.sh"]
+    networks: [pulse]
+    mem_limit: 256m
+    restart: "no"
+
+  # Consumer lag per group for Prometheus (REL-03, metrics contract v1). The broker's
+  # JMX has no per-group lag, so this reads each group's committed offsets instead.
+  # Flink commits only on a checkpoint, so its lag moves in steps of up to one checkpoint.
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.10.0      # multi-arch
+    container_name: pulse-kafka-exporter
+    command: ["--kafka.server=kafka:9092", "--kafka.version=3.9.0"]
+    depends_on:
+      kafka: { condition: service_healthy }
+    networks: [pulse]
+    mem_limit: 64m
+    cpus: 0.25
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9308/healthz >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  # ------------------------------------------------------------- ingestion
+  # Reads the TCP stream and produces raw lines to raw-events. Does no parsing
+  # on purpose: a thin reader cannot fall behind and be silently evicted.
+  # Runs from the shared pulse-py image (ADR-0004, ING-08) - see Dockerfile.
+  connector:
+    build:
+      context: ./src/ingestion
+      dockerfile: Dockerfile
+      provenance: false
+    image: pulse-py:dev
+    container_name: pulse-connector
+    depends_on:
+      emulator: { condition: service_healthy }
+      topics:   { condition: service_completed_successfully }
+    environment:
+      EMULATOR_HOST: emulator
+      EMULATOR_DATA_PORT: "9000"
+      EMULATOR_CONTROL_PORT: "9001"
+      KAFKA_BOOTSTRAP: kafka:9092
+      RAW_TOPIC: raw-events
+      LEDGER_TOPIC: ingest-ledger
+      METRICS_PORT: "8000"
+      # test only (T1.7): SIGUSR2 drops the connection for 5 s. "0" turns it off.
+      CONNECTOR_TEST_HOOKS: "1"
+    expose: ["8000"]                   # /metrics for Prometheus, on the compose network only
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:8000/metrics',timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    networks: [pulse]
+    mem_limit: 256m
+    cpus: 1.0
+    restart: unless-stopped
+
+  # Reads raw-events, applies emulator/schema.json, and splits it into
+  # valid-events and dlq-events. Same image as connector (ADR-0004, ING-08).
+  validator:
+    image: pulse-py:dev                # built by the connector service
+    pull_policy: never                 # local only: never look for it on Docker Hub
+    container_name: pulse-validator
+    command: ["python", "-u", "validator.py"]
+    depends_on:
+      kafka:  { condition: service_healthy }
+      topics: { condition: service_completed_successfully }
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      RAW_TOPIC: raw-events
+      VALID_TOPIC: valid-events
+      DLQ_TOPIC: dlq-events
+      GROUP_ID: pulse-validator
+      SCHEMA_PATH: /app/schema.json
+      METRICS_PORT: "8000"
+    volumes:
+      # vendored and read-only: baking it into the image would make
+      # contract_version name a schema nobody can see
+      - ./emulator/schema.json:/app/schema.json:ro
+    expose: ["8000"]                   # /metrics for Prometheus, on the compose network only
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:8000/metrics',timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    networks: [pulse]
+    mem_limit: 256m
+    restart: unless-stopped
+
+  # Operator CLI (ING-09). One-shot, same image as connector:
+  #   docker compose run --rm pulsectl run start --profile soak-200
+  # or `make run-start PROFILE=soak-200`. Prints the new run_id.
+  pulsectl:
+    profiles: ["tools"]
+    build:
+      context: ./src/ingestion
+      dockerfile: Dockerfile
+    image: pulse-py:dev
+    container_name: pulse-pulsectl
+    entrypoint: ["python", "-u", "pulsectl.py"]
+    command: ["--help"]                 # harmless default for `make tools`
+    depends_on:
+      emulator: { condition: service_healthy }
+      kafka:    { condition: service_healthy }
+      topics:   { condition: service_completed_successfully }
+    environment:
+      EMULATOR_HOST: emulator
+      EMULATOR_CONTROL_PORT: "9001"
+      KAFKA_BOOTSTRAP: kafka:9092
+      LEDGER_TOPIC: ingest-ledger
+    networks: [pulse]
+    mem_limit: 128m
+    restart: "no"
+
+  # Copies dlq-events into dlq_events and ingest-ledger into ingest_ledger (ING-05).
+  # Re-reads both topics from the beginning on every start; the inserts are
+  # ON CONFLICT DO NOTHING, so that is a no-op except after `make db-reset`.
+  ingest-sink:
+    image: pulse-py:dev                # built by the connector service
+    pull_policy: never
+    container_name: pulse-ingest-sink
+    command: ["python", "-u", "ingest_sink.py"]
+    depends_on:
+      kafka:       { condition: service_healthy }
+      timescaledb: { condition: service_healthy }
+      topics:      { condition: service_completed_successfully }
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      DLQ_TOPIC: dlq-events
+      LEDGER_TOPIC: ingest-ledger
+      GROUP_ID: pulse-ingest-sink
+      PGHOST: timescaledb
+      PGDATABASE: pulse
+      PGUSER: pulse
+      PGPASSWORD: ${POSTGRES_PASSWORD:-pulse}
+    networks: [pulse]
+    mem_limit: 256m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:8000/metrics',timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+  # ------------------------------------------------------------ processing
+  # Flink session cluster. The Processing pod submits its PyFlink job from the
+  # flink-client container below, never from inside the JobManager:
+  #   make flink-run JOB=<job>.py
+  # Each container's mem_limit sits above Flink's process.size, so the Python
+  # workers and other non-JVM memory have room (measured: T43 in benchmarks.md).
+  # Metaspace and JVM overhead are lowered from Flink's defaults so the heap
+  # still fits inside process.size.
+  flink-jobmanager:
+    <<: *flink-image
+    build: *flink-build
+    container_name: pulse-flink-jobmanager
+    command: jobmanager
+    depends_on:
+      kafka: { condition: service_healthy }
+    ports:
+      # Flink's UI is on host port 8082 (container 8081).
+      - "${BIND_ADDR:-127.0.0.1}:${FLINK_UI_PORT:-8082}:8081"
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        parallelism.default: 1
+        jobmanager.memory.process.size: 512m
+        jobmanager.memory.jvm-metaspace.size: 128m
+        jobmanager.memory.jvm-overhead.min: 64m
+        state.checkpoints.dir: file:///opt/flink/checkpoints
+        metrics.reporter.prom.factory.class: org.apache.flink.metrics.prometheus.PrometheusReporterFactory
+        metrics.reporter.prom.port: 9249
+    volumes:
+      - flink-checkpoints:/opt/flink/checkpoints
+    networks: [pulse]
+    mem_limit: 896m                    # process.size 512m + 384m: the JVM settles near 620 MB after a few jobs (T43)
+    cpus: 1.0
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8081/overview >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  flink-taskmanager:
+    <<: *flink-image
+    pull_policy: never                 # built by flink-jobmanager
+    container_name: pulse-flink-taskmanager
+    command: taskmanager
+    depends_on:
+      flink-jobmanager: { condition: service_healthy }
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.numberOfTaskSlots: 2
+        taskmanager.memory.process.size: 1024m
+        taskmanager.memory.jvm-metaspace.size: 192m
+        taskmanager.memory.jvm-overhead.min: 128m
+        taskmanager.memory.managed.fraction: 0.25
+        state.checkpoints.dir: file:///opt/flink/checkpoints
+        metrics.reporter.prom.factory.class: org.apache.flink.metrics.prometheus.PrometheusReporterFactory
+        metrics.reporter.prom.port: 9249
+    volumes:
+      - flink-checkpoints:/opt/flink/checkpoints
+    networks: [pulse]
+    mem_limit: 1280m                   # process.size 1024m + 256m for the Python workers
+    cpus: 2.0
+    restart: unless-stopped
+    healthcheck:
+      # Healthy once it has registered with the JobManager.
+      test: ["CMD-SHELL", "curl -fsS http://flink-jobmanager:8081/taskmanagers | grep -q '\"id\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  # One-shot job submitter, so the `flink run` client (a JVM plus Python) never
+  # shares the JobManager's memory. Same image; jobs in src/processing/.
+  #   make flink-run JOB=<job>.py
+  # which runs:
+  #   docker compose run --rm flink-client run -m flink-jobmanager:8081 -d -py /opt/pulse/processing/<job>.py
+  # The entrypoint is the flink CLI itself, so it skips docker-entrypoint.sh and
+  # FLINK_PROPERTIES would never reach config.yaml: always pass -m.
+  flink-client:
+    profiles: ["tools"]
+    <<: *flink-image
+    build: *flink-build
+    container_name: pulse-flink-client
+    entrypoint: ["flink"]
+    command: ["list", "-m", "flink-jobmanager:8081"]   # harmless default for `make tools`
+    depends_on:
+      flink-jobmanager: { condition: service_healthy }
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+    volumes:
+      - ./src/processing:/opt/pulse/processing:ro
+    networks: [pulse]
+    mem_limit: 512m
+    restart: "no"
+
+  # One-shot, on every `make up` (#71): submits the PRC-02 thin-slice job so the live
+  # view fills with no manual step, unless that job is already running. Then exits.
+  # FLINK_JOB= make up skips it; `make flink-run` still starts any other job.
+  flink-job:
+    <<: *flink-image
+    pull_policy: never                 # built by flink-jobmanager
+    container_name: pulse-flink-job
+    entrypoint: ["/bin/bash", "/submit-job.sh"]
+    depends_on:
+      flink-taskmanager: { condition: service_healthy }
+      timescaledb:       { condition: service_healthy }
+      topics:            { condition: service_completed_successfully }
+    environment:
+      FLINK_JOB: ${FLINK_JOB-job/thin_slice.py}
+      FLINK_JOB_NAME: prc-02-thin-slice          # env.execute() name in thin_slice.py
+      KAFKA_BOOTSTRAP: kafka:9092
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pulse}
+    volumes:
+      - ./infra/flink/submit-job.sh:/submit-job.sh:ro
+      - ./src/processing:/opt/pulse/processing:ro
+    networks: [pulse]
+    mem_limit: 512m
+    restart: "no"
+
+  # --------------------------------------------------------------- storage
+  # The Storage & Serving pod's schema goes in src/storage-serving/timescaledb/init/
+  # as *.sql files. They run once, on the first start with an empty volume:
+  # after a schema change, `make db-reset` (drops only this database's volume).
+  # The init script writes pulse_meta.init_done last, and the healthcheck needs it,
+  # so a failed or half-applied schema shows as unhealthy instead of healthy.
+  timescaledb:
+    image: timescale/timescaledb:2.17.2-pg16    # multi-arch
+    container_name: pulse-timescaledb
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${TIMESCALEDB_PORT:-5432}:5432"
+    environment:
+      POSTGRES_DB: pulse
+      POSTGRES_USER: pulse
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pulse}
+      # Tune to the container ceiling, not to the host's RAM.
+      TS_TUNE_MEMORY: 512MB
+      TS_TUNE_NUM_CPUS: "1"
+    volumes:
+      - timescaledb-data:/var/lib/postgresql/data
+      - ./infra/timescaledb/010_pulse_schema.sh:/docker-entrypoint-initdb.d/010_pulse_schema.sh:ro
+      - ./src/storage-serving/timescaledb/init:/pulse-init:ro
+    networks: [pulse]
+    mem_limit: 512m
+    cpus: 1.0
+    restart: unless-stopped
+    healthcheck:
+      # -h localhost: the temporary server that runs the init scripts listens only
+      # on the socket, so this stays unhealthy until the real server is up.
+      test: ["CMD-SHELL", "pg_isready -h localhost -U pulse -d pulse && PGPASSWORD=\"$$POSTGRES_PASSWORD\" psql -h localhost -U pulse -d pulse -tAc 'SELECT 1 FROM pulse_meta.init_done' | grep -q 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  # --------------------------------------------- serving and observability
+  # Pipeline health only, kept apart from the business data (ADR-0007).
+  # Scrape targets are in infra/prometheus/prometheus.yml (REL-03).
+  prometheus:
+    image: prom/prometheus:v3.5.0                # multi-arch
+    container_name: pulse-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=2d
+      - --web.enable-lifecycle
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    networks: [pulse]
+    mem_limit: 256m
+    cpus: 0.5
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9090/-/ready >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  # Data sources and dashboards go in src/storage-serving/grafana/provisioning/
+  # (STO-02), so a fresh `make up` shows them with no manual step.
+  grafana:
+    image: grafana/grafana-oss:11.6.0            # multi-arch
+    container_name: pulse-grafana
+    depends_on:
+      timescaledb: { condition: service_healthy }
+      prometheus:  { condition: service_healthy }
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${GRAFANA_PORT:-3000}:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      # The live view refreshes every 1 s (ADR-0003). Grafana's default floor is 5 s.
+      GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 1s
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./src/storage-serving/grafana/provisioning:/etc/grafana/provisioning:ro
+    networks: [pulse]
+    mem_limit: 256m
+    cpus: 0.5
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/api/health >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  # ------------------------------------------------------------------ tools
+  # Operator harness, NOT part of the delivered pipeline. It is a second
+  # direct reader of port 9000, which costs throughput (measured: -1 % at
+  # 200 ev/s, -40 % near the ceiling), so it never starts by default.
+  console:
+    profiles: ["tools"]
+    build:
+      context: ./src/tools/pulse-console
+      dockerfile: Dockerfile
+      provenance: false
+    image: pulse-console:dev
+    container_name: pulse-console
+    depends_on:
+      emulator: { condition: service_healthy }
+    command: ["python", "console.py", "--emulator-host", "emulator", "--port", "8080"]
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${CONSOLE_PORT:-8080}:8080"
+    networks: [pulse]
+    mem_limit: 256m
+    restart: unless-stopped

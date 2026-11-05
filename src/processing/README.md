@@ -1,0 +1,201 @@
+# Processing
+
+**Pod:** Processing. [docs/plan/tasks.md](../../docs/plan/tasks.md) lists the people, and [`.github/CODEOWNERS`](../../.github/CODEOWNERS) requests their reviews.
+
+Flink job reading `valid-events`: event-time windows, late-event flagging,
+deduplication, and an idempotent upsert into TimescaleDB.
+Spark runs the same rule on the same input for the comparison slice only.
+
+See the correctness model in [ADR-0002](../../docs/decisions/adr/0002-correctness-model.md), the engine choice in [ADR-0006](../../docs/decisions/adr/0006-stream-processing-stack.md), and the [valid-events](../../docs/contracts/valid-events.md) and [database](../../docs/contracts/database.md) contracts.
+
+**Where your files go in the stack:** submit a job in this folder with `make flink-run JOB=<job>.py`. It runs from the `flink-client` container, where this folder is mounted at `/opt/pulse/processing`. See [deployment](../../docs/architecture/deployment.md#where-each-pods-files-go).
+
+## Layout
+
+| Path | What |
+|---|---|
+| `job/print_valid_events.py` | PRC-01 PyFlink job: reads `valid-events`, parses each value, prints it |
+| `job/valid_event.py` | The `valid-events` value as a dataclass. Pure Python, unit-tested in `tests/unit/test_valid_event.py` |
+| `job/thin_slice.py` | PRC-02/PRC-03 PyFlink job: reads `valid-events`, applies `quality.py`, upserts `telemetry` and `device_state`, inserts `quality_events` |
+| `job/db_rows.py` | PRC-02/PRC-03 SQL and event-to-row mapping, and the late rule. Pure Python, unit-tested in `tests/unit/test_db_rows.py` |
+| `job/quality.py` | PRC-03 rule for one key: late, duplicate, gap. Pure Python, unit-tested in `tests/unit/test_quality.py` |
+| `tools/late_check.py` | PRC-03-late: injects `late` through the emulator API and checks each held event in the database ([benchmarks](../../docs/benchmarks.md)) |
+| `tools/produce_example.py` | Sends the contract example to `valid-events`, until the validator (ING-04) produces real ones |
+| `plan-b-readiness/` | PRC-09: the ADR-0002 late and gap rules on Spark and on PyFlink, for the Plan B decision. Results in its README |
+
+## PRC-01: run the spike
+
+From the repo root:
+
+```bash
+make up
+make flink-run JOB=job/print_valid_events.py
+```
+
+The job ships `valid_event.py` to the TaskManager itself (`add_python_file`), so no
+`-pyfs` is needed.
+
+Without `make` (for example Git Bash on Windows), run what those two targets run.
+`MSYS_NO_PATHCONV=1` stops Git Bash from rewriting `/opt/...` into a Windows path:
+
+```bash
+docker compose up -d --build
+MSYS_NO_PATHCONV=1 docker compose run --rm flink-client run -m flink-jobmanager:8081 -d \
+  -py /opt/pulse/processing/job/print_valid_events.py
+```
+
+On Windows, if `topics` fails with `set: pipefail: invalid option name`, Git checked
+out `infra/kafka/create-topics.sh` with CRLF line endings (`core.autocrlf=true`).
+Re-check it out with LF:
+`rm infra/kafka/create-topics.sh && git -c core.autocrlf=false checkout -- infra/kafka/create-topics.sh`.
+If Grafana cannot bind port 3000 (`An attempt was made to access a socket in a way
+forbidden`), Windows has reserved that port; set `GRAFANA_PORT`, for example to 3300.
+
+Then send the contract example. From the host, with `confluent-kafka` installed:
+
+```bash
+python src/processing/tools/produce_example.py --count 3
+```
+
+Or with no local Python, from a container on the `pulse` network:
+
+```bash
+docker run --rm --network pulse_pulse -v "$PWD:/repo" python:3.12-slim sh -c \
+  "pip install -q confluent-kafka==2.6.1 && python /repo/src/processing/tools/produce_example.py --bootstrap kafka:9092 --count 3"
+```
+
+`print()` writes to the **TaskManager's** stdout, not to the terminal that submitted the job:
+
+```bash
+docker compose logs flink-taskmanager | grep PARSED
+# PARSED ValidEvent(device_id='pulse-dev-003', ts='2026-10-15T18:02:11.201Z', seq=412, ...)
+```
+
+- Flink UI: http://localhost:8082 (8081 stays free, see [deployment](../../docs/architecture/deployment.md))
+- Jobs on the cluster: `make flink-jobs`
+- Stop: `make down`
+
+A value whose field set differs from the contract prints as `UNPARSED (...)`, and the
+job keeps running.
+
+The job checkpoints every 10 s (at-least-once; `CHECKPOINT_MS` changes it), and the
+source commits its offsets to the `prc-01-print` group on each checkpoint. A fresh
+submit resumes from those offsets, so it does not print the topic again; the first
+submit, with no offsets yet, starts at the earliest one. Restoring state from a
+checkpoint after a TaskManager kill is PRC-04.
+
+The Flink UI may show one or two failed checkpoints right after a submit ("triggering
+task ... is not being executed"). That is the task still starting its Python worker
+(about 20 s); the checkpoints after it complete.
+
+`docker logs` keeps a container's output across restarts, so after a Docker restart
+the earlier lines are still there; `docker compose logs -t` shows when each was printed.
+
+## PRC-02: run the thin slice
+
+From the repo root, `make up` starts the stack and submits this job (#71). Do not also run
+`make flink-run JOB=job/thin_slice.py`: that starts a second copy. To start it by hand
+instead, use `FLINK_JOB= make up` first. Then:
+
+```bash
+make flink-jobs                      # prc-02-thin-slice (RUNNING)
+python src/processing/tools/produce_example.py --count 3
+```
+
+Then look at the rows:
+
+```bash
+docker compose exec timescaledb psql -U pulse -d pulse \
+  -c "select device_id, seq, ts, is_late, stored_at from telemetry order by stored_at desc limit 5" \
+  -c "select device_id, seq, ts, last_seen_at from device_state"
+```
+
+What the job does, per event:
+
+- **`telemetry`:** upsert on the identity `(source_id, run_id, device_id, seq)` plus `ts`
+  (the hypertable key). A re-delivered event updates its row; it never adds one, and it
+  never changes `is_late` or `stored_at` ([database contract](../../docs/contracts/database.md)).
+- **`device_state`:** upsert on `(source_id, device_id)`, only when the event's `ts` is
+  newer than the stored one, so a late event never overwrites newer state.
+- **`is_late`** ([ADR-0002](../../docs/decisions/adr/0002-correctness-model.md)): true when
+  `ts` is more than 10 s below the highest `ts` seen so far for the same
+  `(source_id, run_id, device_id)`. Late events are stored, never dropped. It is the same
+  rule as `plan-b-readiness/adr0002.py`, and `tests/unit/test_db_rows.py` checks they agree.
+
+Both sinks flush every 200 ms, on each checkpoint, or at 1,000 rows, whichever comes
+first (`FLUSH_MS`, `BATCH_ROWS`). The job checkpoints every 10 s (at-least-once) and commits
+its offsets to the `prc-02-thin-slice` group, so a fresh submit resumes where the last one
+stopped. Events re-read after a restart land on their existing rows.
+
+To check that a restart stores no duplicates, cancel the job, rewind its offsets, submit
+again, and count:
+
+```bash
+make flink-jobs                      # note the job id, then cancel it in the Flink UI
+docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 \
+  --group prc-02-thin-slice --topic valid-events --reset-offsets --to-earliest --execute
+make flink-run JOB=job/thin_slice.py
+docker compose exec timescaledb psql -U pulse -d pulse -tAc \
+  "select count(*) - count(distinct (source_id, run_id, device_id, seq)) from telemetry"   # 0
+```
+
+The job needs `flink-connector-jdbc` and the PostgreSQL driver in `/opt/flink/lib`; the
+Flink image ([infra/flink/Dockerfile](../../infra/flink/Dockerfile)) adds both. PyFlink 1.20's
+`JdbcSink.sink()` does not work with connector 3.3.0 (it looks for a method that moved to
+`RowJdbcOutputFormat`), so `thin_slice.py` builds the sink itself in `jdbc_sink()`.
+
+The job runs at parallelism 1. A Python key selector above the source's parallelism gets
+events round-robin and loses the per-device order ADR-0002 needs.
+
+## PRC-03: event time and quality
+
+The same job as PRC-02. From the repo root, with the stack up (`make up`):
+
+```bash
+make flink-run JOB=job/thin_slice.py
+```
+
+If a PRC-02 build of the job is already running, cancel it in the Flink UI first
+(`make flink-jobs` shows its id), or both copies write to the database.
+
+Per `(source_id, run_id, device_id)`, `job/quality.py` decides for each
+event, in arrival order:
+
+- **Late:** stored with `is_late` (the PRC-02 rule above) and a `late` row.
+- **Duplicate:** a seq this key already stored. It is not stored again, and gets a
+  `duplicate` row. The database upsert stays as a second guard.
+- **Gap:** a jump in seq leaves the missing seqs waiting 10 s of event time. One that
+  arrives in time gets no row. One still missing once the watermark passes the event
+  that revealed it gets a `gap_pending` row; if it arrives later it also gets a
+  `gap_closed` row.
+
+The rows go to `quality_events` through a third sink (insert-only, `ON CONFLICT DO
+NOTHING`). `detected_at` is always an event time, so rows written again after a restart
+are skipped. The [database contract](../../docs/contracts/database.md#quality_events) has
+the full rules. The key's state is kept as JSON in Flink keyed state and checkpointed
+with the offsets.
+
+Known limit: the 10 s wait moves only when the same device sends again, so a device
+that stops within 10 s of revealing a gap never gets its `gap_pending` rows.
+Reconciliation (PRC-05) still labels those seqs.
+
+Look at the rows:
+
+```bash
+docker compose exec timescaledb psql -U pulse -d pulse \
+  -c "select kind, count(*) from quality_events group by kind" \
+  -c "select device_id, seq, kind, detected_at from quality_events order by detected_at desc limit 10"
+```
+
+To check that late events are flagged (PRC-03-late in [benchmarks](../../docs/benchmarks.md)),
+inject `late` and check each held event in the database. It needs only the Python
+standard library:
+
+```bash
+python src/processing/tools/late_check.py --run-id warmup --delay-s 15                    # all 10 late
+python src/processing/tools/late_check.py --run-id warmup --delay-s 5 --expect on-time    # none late
+```
+
+`--run-id` is the run the connector stamps on events: the id that
+`make run-start PROFILE=soak-200` prints, or `warmup` before the first run. Start each
+measured run with `make run-start`, so each gets its own `run_id`.

@@ -1,0 +1,12 @@
+# Shared by every service in the pulse-py image (ADR-0004): connector, validator,
+# ingest sink, and later replay and pulsectl.
+#
+# C-backed client. Chosen over kafka-python for two reasons:
+#   1. kafka-python 2.0.2 is broken on Python 3.12 (kafka.vendor.six.moves)
+#   2. the connector must never fall behind, or the emulator silently evicts it
+confluent-kafka==2.6.1
+jsonschema==4.23.0
+# ingest sink: Postgres client (binary wheel, no libpq build) and its /metrics endpoint
+psycopg[binary]==3.2.3
+# /metrics on every service (ING-07, docs/contracts/metrics.md)
+prometheus_client==0.21.0
