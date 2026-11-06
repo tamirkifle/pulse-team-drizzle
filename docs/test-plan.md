@@ -85,6 +85,11 @@ Agreed on Oct 15 ([L-failures](decisions/log.md)).
 F1 recovery time runs from the first `dlq_at` of the burst to the `stored_at` of the
 last recovered row.
 
+`make f1` and `make f2` run both scenarios 3 times and record the times
+([drills](../src/reliability-devops/drills/README.md), REL-04). The results are rows
+`REL-04-F1` and `REL-04-F2` in [benchmarks](benchmarks.md#tests), and the recovery
+steps are in the [runbook](runbook.md#failure-drills-f1-and-f2).
+
 ## Engine comparison
 
 Agreed on Oct 15 ([L-comparison](decisions/log.md)). The comparison is time-boxed.

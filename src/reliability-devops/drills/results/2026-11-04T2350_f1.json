@@ -1,0 +1,102 @@
+{
+  "scenario": "f1",
+  "profile": "soak-200",
+  "started": "2026-11-04T23:50:45+00:00",
+  "host": "Ishaans-MacBook-Pro.local",
+  "target_detect_s": 120,
+  "runs": [
+    {
+      "run_id": "r-20261104-2350-4263d1",
+      "injected_at": 1793836281.535,
+      "detect_s": 1.2,
+      "fresh_after_revert_s": 0.6,
+      "corrupt_injected": 50,
+      "corrupt_in_dlq": 50,
+      "renamed_in_dlq": 2689,
+      "dlq_rows": 2739,
+      "dlq_by_reason": {
+        "malformed_json": 24,
+        "missing_field": 2689,
+        "out_of_range": 26
+      },
+      "burst_s": 14.6,
+      "worst_freshness_s": 14.1,
+      "stored_during_burst": 1468,
+      "disconnects": 0,
+      "recovery_s": null,
+      "recovery_note": "not timed: `pulsectl dlq replay` (ING-06, ADR-0009) is not in pulsectl yet",
+      "pass": true
+    },
+    {
+      "run_id": "r-20261104-2351-5ab7f9",
+      "injected_at": 1793836342.879,
+      "detect_s": 1.2,
+      "fresh_after_revert_s": 0.3,
+      "corrupt_injected": 50,
+      "corrupt_in_dlq": 50,
+      "renamed_in_dlq": 2656,
+      "dlq_rows": 2706,
+      "dlq_by_reason": {
+        "malformed_json": 23,
+        "missing_field": 2656,
+        "out_of_range": 27
+      },
+      "burst_s": 14.6,
+      "worst_freshness_s": 15.2,
+      "stored_during_burst": 1471,
+      "disconnects": 0,
+      "recovery_s": null,
+      "recovery_note": "not timed: `pulsectl dlq replay` (ING-06, ADR-0009) is not in pulsectl yet",
+      "pass": true
+    },
+    {
+      "run_id": "r-20261104-2352-8a2d07",
+      "injected_at": 1793836403.448,
+      "detect_s": 1.2,
+      "fresh_after_revert_s": 0.5,
+      "corrupt_injected": 50,
+      "corrupt_in_dlq": 50,
+      "renamed_in_dlq": 2594,
+      "dlq_rows": 2644,
+      "dlq_by_reason": {
+        "malformed_json": 28,
+        "missing_field": 2594,
+        "out_of_range": 22
+      },
+      "burst_s": 14.6,
+      "worst_freshness_s": 14.1,
+      "stored_during_burst": 1462,
+      "disconnects": 0,
+      "recovery_s": null,
+      "recovery_note": "not timed: `pulsectl dlq replay` (ING-06, ADR-0009) is not in pulsectl yet",
+      "pass": true
+    }
+  ],
+  "summary": {
+    "detect_s": {
+      "min": 1.2,
+      "median": 1.2,
+      "max": 1.2,
+      "n": 3
+    },
+    "burst_s": {
+      "min": 14.6,
+      "median": 14.6,
+      "max": 14.6,
+      "n": 3
+    },
+    "worst_freshness_s": {
+      "min": 14.1,
+      "median": 14.1,
+      "max": 15.2,
+      "n": 3
+    },
+    "fresh_after_revert_s": {
+      "min": 0.3,
+      "median": 0.5,
+      "max": 0.6,
+      "n": 3
+    }
+  },
+  "all_pass": true
+}
