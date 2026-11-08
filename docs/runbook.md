@@ -94,19 +94,24 @@ shows nothing new until the rename reverts. That is the impact, not a stall.
 1. Nothing to do for the corrupt events. They stay in `dlq_events` for inspection:
    `make psql`, then `SELECT reason_code, count(*) FROM dlq_events WHERE run_id = '<run>' GROUP BY 1;`
 2. Add the rename to the validator's alias map, `src/ingestion/validator/aliases.json`
-   (`hr_bpm` → `heart_rate_bpm`, `spo2` → `spo2_pct`). Never edit `emulator/schema.json`.
+   (`hr_bpm` → `heart_rate_bpm`, `spo2` → `spo2_pct`), and raise its `version`. Never
+   edit `emulator/schema.json`. The validator re-reads the file; no restart.
 3. Replay the renamed rows:
-   `docker compose run --rm pulsectl dlq replay --run <run> --reason missing_field`
-   ([ADR-0009](decisions/adr/0009-dlq-replay-path.md)). Steps 2 and 3 need ING-06.
-   Until it is merged, `make f1` times detection and isolation, and records recovery
-   as not timed.
+   `make dlq-replay ARGS="--run <run> --reason missing_field"`
+   ([ADR-0009](decisions/adr/0009-dlq-replay-path.md)). The tool, its exit codes and
+   the wait a script needs after step 2 are in
+   [ingestion](../src/ingestion/README.md#dlq-replay-ing-06).
+
+**See it recovered:** the renamed rows are in `telemetry` with `origin = 'dlq_replay'`.
+`make f1` times this from the first `dlq_at` of the burst, and puts `aliases.json`
+back after each run.
 
 ### F2: Flink TaskManager killed
 
 **See it:** the live view's **Freshness** passes 5 s and its devices turn silent
 about 5 s after the kill. The health view's **Consumer lag** for `prc-02-thin-slice`
-rises 45–55 s after it: Flink commits offsets only on a checkpoint, and the panel
-shows a 30 s floor. Flink itself notices the lost TaskManager after 42–47 s (its
+rises 42–55 s after it: Flink commits offsets only on a checkpoint, and the panel
+shows a 30 s floor. Flink itself notices the lost TaskManager after 39–47 s (its
 heartbeat timeout), and the job goes to `RESTARTING`.
 
 **Recover:**
@@ -118,6 +123,6 @@ docker compose start flink-taskmanager     # or make up: it skips a job that is 
 Docker does not restart it by itself: `docker kill` counts as a manual stop, and
 `unless-stopped` then leaves the container down. Once the TaskManager registers, the
 job restores its last checkpoint and reads the backlog from Kafka. The live view is
-fresh again about 60–80 s after the command, at `soak-200`. Nothing is lost,
+fresh again 30–80 s after the command, at `soak-200`. Nothing is lost,
 and the upserts absorb what is read twice. Do not run `make flink-run` while the job
 is `RESTARTING`: that starts a second copy of the job.

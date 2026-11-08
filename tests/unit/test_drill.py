@@ -50,3 +50,44 @@ def test_summarize_skips_runs_without_the_timing():
 
 def test_control_record_ts():
     assert drill.epoch("1970-01-01T00:00:01.250Z") == 1.25
+
+
+# ---- F1 recovery (ING-06)
+
+def test_with_renames_adds_the_f1_aliases_and_raises_the_version():
+    """valid-events.md#rules: raise `version` with every change."""
+    assert drill.with_renames({"version": 0, "aliases": {}}) == {
+        "version": 1, "aliases": {"hr_bpm": "heart_rate_bpm", "spo2": "spo2_pct"}}
+    kept = drill.with_renames({"version": 4, "aliases": {"temp": "temp_c"}})
+    assert kept["version"] == 5 and kept["aliases"]["temp"] == "temp_c"
+
+
+def test_renamed_keys_are_the_missing_field_rows_only():
+    rows = [("pulse-dev-001", 7, "missing_field"), ("pulse-dev-001", 8, "out_of_range"),
+            ("pulse-dev-002", None, "malformed_json"), ("pulse-dev-003", 9, "missing_field")]
+    assert drill.renamed_keys(rows) == {("pulse-dev-001", 7), ("pulse-dev-003", 9)}
+
+
+def f1_result(**kw):
+    r = {"detect_s": 1.2, "corrupt_injected": 50, "corrupt_in_dlq": 50, "stored_during_burst": 1400,
+         "fresh_after_revert_s": 0.5, "recovery_s": 40.0, "replay_exit": 0, "corrupt_replayed": 0}
+    r.update(kw)
+    return r
+
+
+def test_f1_passes_only_with_recovery():
+    assert drill.passed("f1", f1_result())
+    assert not drill.passed("f1", f1_result(recovery_s=None))       # a renamed row not stored
+    assert not drill.passed("f1", f1_result(replay_exit=1))         # a delivery failed twice
+    assert not drill.passed("f1", f1_result(corrupt_replayed=3))    # --reason did not hold
+    assert not drill.passed("f1", f1_result(corrupt_in_dlq=49))
+
+
+def test_entries_after_survives_an_emulator_restart():
+    """The counter restarts with the emulator while the file keeps old lines, so ids repeat."""
+    old = [{"anomaly_id": f"a-{i:04d}", "tag": "old"} for i in range(1, 9)]
+    new = [{"anomaly_id": f"a-{i:04d}", "tag": "new"} for i in range(1, 5)]
+    after = drill.entries_after(old + new, 2)
+    assert [e["anomaly_id"] for e in after] == ["a-0003", "a-0004"]
+    assert {e["tag"] for e in after} == {"new"}
+    assert drill.entries_after(old, 99) == []

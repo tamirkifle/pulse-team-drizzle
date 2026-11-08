@@ -16,9 +16,15 @@ the documented recovery step, and checks what reached storage.
                still stored during the burst, and the live view is fresh again once
                the rename reverts (inside the window every event is renamed, T13, so
                the live view has nothing new to show until then)
-      recover  `pulsectl dlq replay` (ADR-0009, ING-06), timed from the burst's
-               first dlq_at to the stored_at of the last replayed row. Until ING-06
-               lands, the run records why recovery was not timed.
+      recover  the operator steps of ADR-0009 (ING-06): add the rename to the
+               validator's alias map, wait until the validator sees it, and
+               `pulsectl dlq replay --run <run> --reason missing_field`. Timed from the
+               burst's first dlq_at to the stored_at of the last replayed row (both
+               written by Postgres). Scripted, so there is no operator delay in it; the
+               drill's own waits (the burst over, the live view fresh) are.
+      checked  every renamed (device, seq) is stored with origin = dlq_replay (O8 by
+               its definition; reconciliation is not built yet), and no corrupt row
+               was replayed. aliases.json is put back after every run.
 
   F2  `docker compose kill flink-taskmanager`. Docker treats a kill as a manual
       stop, so unless-stopped does not bring it back: the operator does.
@@ -54,12 +60,16 @@ EMULATOR = f"http://localhost:{os.getenv('EMULATOR_CONTROL_PORT', '9001')}"
 PROMETHEUS = f"http://localhost:{os.getenv('PROMETHEUS_PORT', '9090')}"
 FLINK = f"http://localhost:{os.getenv('FLINK_UI_PORT', '8082')}"
 FLINK_JOB = "prc-02-thin-slice"        # env.execute() name and Kafka group id
+ALIASES = ROOT / "src" / "ingestion" / "validator" / "aliases.json"
+CONTAINER_ALIASES = "/app/validator-conf/aliases.json"   # the validator's mount (docker-compose.yml)
 TARGET_S = 120                          # M4: detected on the health view within 2 min
 STALE_S = 5                             # the live view calls a device silent past 5 s
 CHECKPOINT_S = 10                       # CHECKPOINT_MS in thin_slice.py
 
 F1_CORRUPT = {"count": 50, "mode": "mixed"}
 F1_RENAME = {"window_s": 15}
+F1_ALIASES = {"hr_bpm": "heart_rate_bpm", "spo2": "spo2_pct"}   # what schema-change renames
+RECOVER_S = 180                         # replayed rows stored within this, or the run fails
 # The health view's lag panel, for the Flink group only (trust-health.json).
 LAG_PANEL = ('sum(min_over_time((kafka_consumergroup_lag{consumergroup="%s"} >= 0)[30s:5s]))'
              % FLINK_JOB)
@@ -119,6 +129,17 @@ def num(anomaly_id):
     return int(anomaly_id.split("-")[1])
 
 
+def entries_after(entries, head):
+    """The control-record entries written after the inject whose id is `head`.
+
+    The emulator starts its anomaly counter again when it restarts, but the control
+    record file keeps the old lines, so ids repeat: an id above `head` can be hours
+    old. The inject's own line is the last one with its id.
+    """
+    at = [i for i, e in enumerate(entries) if num(e["anomaly_id"]) == head]
+    return entries[at[-1] + 1:] if at else []
+
+
 def epoch(ts):
     """Unix time of a control-record ts (2026-11-04T23:36:04.022Z)."""
     return (datetime.datetime.strptime(ts, "%Y-%m-%dT%H:%M:%S.%fZ")
@@ -138,6 +159,44 @@ def wait_until(what, test, timeout_s, every_s=1.0):
         if time.monotonic() > deadline:
             sys.exit(f"  gave up after {timeout_s:g} s waiting for {what}")
         time.sleep(every_s)
+
+
+def db_now():
+    """Now, as Postgres sees it. dlq_at and stored_at are Postgres times, and the laptop's
+    clock can differ from the Docker VM's, so a timing against them starts here."""
+    return scalar("SELECT extract(epoch FROM clock_timestamp())")
+
+
+def write_aliases(data):
+    """Replace aliases.json in one rename, as an editor saves it: the validator never
+    reads a half-written file."""
+    tmp = ALIASES.with_name(ALIASES.name + ".drill-tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, ALIASES)
+
+
+def validator_sees(data):
+    """The bind mount reaches the container after a delay (tens of ms idle, longer
+    under load). A line replayed before that fails again."""
+    out = compose("exec", "-T", "validator", "cat", CONTAINER_ALIASES, check=False)
+    return out.returncode == 0 and out.stdout == data.decode()
+
+
+def dlq_replay(run_id):
+    """`pulsectl dlq replay` for the run's renamed rows. Exit 1 is a delivery failure
+    that leaves its rows unmarked; the documented step is to run it again, once.
+    Returns (exit code, rows sent over both attempts)."""
+    sent = 0
+    for attempt in (1, 2):
+        out = compose("run", "--rm", "-T", "pulsectl", "dlq", "replay", "--run", run_id,
+                      "--reason", "missing_field", check=False)
+        for line in out.stdout.splitlines():
+            if ": replayed " in line:
+                sent += int(line.split(": replayed ")[1].split()[0])
+        if out.returncode != 1:
+            break
+        log(f"dlq replay exit 1 (attempt {attempt}): {out.stdout.strip().splitlines()[-1:]}")
+    return out.returncode, sent
 
 
 # --------------------------------------------------------------- pure checks
@@ -191,6 +250,19 @@ def summarize(runs, keys):
     return out
 
 
+def with_renames(current, renames=F1_ALIASES):
+    """The alias map with the F1 renames added and its version raised
+    (valid-events.md#rules: raise `version` with every change)."""
+    aliases = dict(current.get("aliases", {}))
+    aliases.update(renames)
+    return {"version": int(current.get("version", 0)) + 1, "aliases": aliases}
+
+
+def renamed_keys(dlq_rows):
+    """The (device, seq) of every renamed line: the rows replay is meant to recover."""
+    return {(d, s) for d, s, reason in dlq_rows if reason == "missing_field" and s is not None}
+
+
 # ---------------------------------------------------------------- one run
 def start_run(profile, warmup_s):
     """Reset, start a fresh run, and wait until the live view is fresh for it."""
@@ -213,13 +285,14 @@ def start_run(profile, warmup_s):
     return run_id
 
 
-def f1(run_id, replay_ok):
+def f1(run_id):
+    t0_db = db_now()                    # Postgres time: the filters below compare with dlq_at, stored_at
     t0 = time.time()
     head = num(http(f"{EMULATOR}/inject", {"scenario": "corrupt", "params": F1_CORRUPT})["anomaly_id"])
     http(f"{EMULATOR}/inject", {"scenario": "schema-change", "params": F1_RENAME})
     log(f"injected {F1_CORRUPT['count']} corrupt + a {F1_RENAME['window_s']} s schema change")
 
-    since = f"run_id = '{run_id}' AND dlq_at >= to_timestamp({t0})"
+    since = f"run_id = '{run_id}' AND dlq_at >= to_timestamp({t0_db})"
     r = {"run_id": run_id, "injected_at": round(t0, 3)}
     worst_fresh, last_n, quiet_since = 0.0, -1, None
     while time.time() - t0 < 300:
@@ -230,7 +303,7 @@ def f1(run_id, replay_ok):
             log(f"detected: DLQ panel shows {n:g} rows after {r['detect_s']} s")
         fresh = freshness() or 0
         worst_fresh = max(worst_fresh, fresh)
-        entries = [e for e in control_record() if num(e["anomaly_id"]) > head]
+        entries = entries_after(control_record(), head)
         corrupt = [e["details"] for e in entries if e.get("scenario") == "corrupt"
                    and "seq_replaced" in e.get("details", {})]
         reverted = [epoch(e["ts"]) for e in entries
@@ -263,30 +336,71 @@ def f1(run_id, replay_ok):
         "burst_s": round(last_dlq - first_dlq, 1) if rows else None,
         "worst_freshness_s": round(worst_fresh, 1),
         "stored_during_burst": int(scalar(
-            f"SELECT count(*) FROM telemetry WHERE run_id = '{run_id}' AND stored_at >= to_timestamp({t0})") or 0),
+            f"SELECT count(*) FROM telemetry WHERE run_id = '{run_id}' AND stored_at >= to_timestamp({t0_db})") or 0),
         "disconnects": int(scalar(
             f"SELECT count(*) FROM ingest_ledger WHERE run_id = '{run_id}' AND event = 'stream_disconnected' "
-            f"AND logged_at >= to_timestamp({t0})") or 0),
+            f"AND logged_at >= to_timestamp({t0_db})") or 0),
     })
     log(f"{r['corrupt_in_dlq']}/{r['corrupt_injected']} corrupt in the DLQ, {r['renamed_in_dlq']} renamed; "
         f"live view at most {r['worst_freshness_s']} s stale, fresh "
         f"{r.get('fresh_after_revert_s')} s after the rename reverted")
 
-    if not replay_ok:
-        r["recovery_s"] = None
-        r["recovery_note"] = "not timed: `pulsectl dlq replay` (ING-06, ADR-0009) is not in pulsectl yet"
+    r.update(recover_f1(run_id, t0_db, dlq, first_dlq))
+    return r
+
+
+def recover_f1(run_id, t0, dlq, first_dlq):
+    """The ADR-0009 steps, timed. A step that does not finish fails the run, not the drill."""
+    want = renamed_keys(dlq)
+    r = {"renamed_rows": len(want), "recovery_s": None}
+    original = ALIASES.read_bytes()
+    try:
+        return _recover_f1(run_id, t0, want, r, original, first_dlq)
+    except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as e:
+        r["recovery_note"] = f"a recovery step failed: {' '.join(e.cmd[2:5])}: {type(e).__name__}"
         log(r["recovery_note"])
         return r
-    # ADR-0009: the rename is already in the validator's alias map; replay this run's renamed rows
-    t1 = time.time()
-    compose("run", "--rm", "-T", "pulsectl", "dlq", "replay", "--run", run_id, "--reason", "missing_field")
+    finally:
+        write_aliases(original)
+
+
+def _recover_f1(run_id, t0, want, r, original, first_dlq):
+    """Steps a-d: the renames into aliases.json, the validator sees them, replay, stored."""
+    t1 = db_now()
+    new = (json.dumps(with_renames(json.loads(original))) + "\n").encode()
+    write_aliases(new)
+    deadline = time.monotonic() + 30
+    while not validator_sees(new):
+        if time.monotonic() > deadline:
+            r["recovery_note"] = "the validator did not see the alias map within 30 s"
+            log(r["recovery_note"])
+            return r
+        time.sleep(0.2)
+    r["replay_exit"], r["replay_sent"] = dlq_replay(run_id)
+    log(f"recovery step: alias map v{json.loads(new)['version']}, "
+        f"dlq replay sent {r['replay_sent']} (exit {r['replay_exit']})")
+
     replayed = f"run_id = '{run_id}' AND origin = 'dlq_replay'"
-    wait_until("the replayed rows to be stored",
-               lambda: (scalar(f"SELECT count(*) FROM telemetry WHERE {replayed}") or 0) >= r["renamed_in_dlq"], 180)
+    got, deadline = set(), time.monotonic() + RECOVER_S
+    while time.monotonic() < deadline:
+        got = {(d, int(s)) for d, s in psql(f"SELECT device_id, seq FROM telemetry WHERE {replayed}")}
+        if want <= got:
+            break
+        time.sleep(2)
+    r["replayed_stored"] = len(want & got)
+    r["corrupt_replayed"] = int(scalar(
+        f"SELECT count(*) FROM dlq_events WHERE run_id = '{run_id}' AND dlq_at >= to_timestamp({t0}) "
+        f"AND reason_code <> 'missing_field' AND replayed_at IS NOT NULL") or 0)
+    if not want or not want <= got:
+        r["recovery_note"] = (f"{len(want - got)} of {len(want)} renamed rows not stored "
+                              f"within {RECOVER_S} s" if want else "no renamed rows to replay")
+        log(r["recovery_note"])
+        return r
     last_stored = scalar(f"SELECT extract(epoch FROM max(stored_at)) FROM telemetry WHERE {replayed}")
     r["replay_step_s"] = round(last_stored - t1, 1)
-    r["recovery_s"] = round(last_stored - first_dlq, 1)      # test plan: first dlq_at -> last stored_at
-    log(f"recovered: {r['renamed_in_dlq']} replayed rows stored, {r['recovery_s']} s after the first dlq_at")
+    r["recovery_s"] = round(last_stored - first_dlq, 1)     # test plan: first dlq_at -> last stored_at
+    log(f"recovered: {len(want)} renamed rows stored as dlq_replay, {r['recovery_s']} s after the "
+        f"first dlq_at ({r['replay_step_s']} s for the steps)")
     return r
 
 
@@ -366,8 +480,20 @@ def f2(run_id):
 
 
 # --------------------------------------------------------------------- main
-def replay_available():
-    return compose("run", "--rm", "-T", "pulsectl", "dlq", "--help", check=False).returncode == 0
+def preflight_f1():
+    """F1 recovery needs ING-06 in the running images: `make up` rebuilds them."""
+    if compose("run", "--rm", "-T", "pulsectl", "dlq", "replay", "--help", check=False).returncode != 0:
+        sys.exit("  pulsectl has no `dlq replay`: the stack predates ING-06, run make up")
+    if not compose("ps", "-q", "--status", "running", "validator").stdout.strip():
+        sys.exit("  the validator is not running: make up first")
+    if compose("exec", "-T", "validator", "cat", CONTAINER_ALIASES, check=False).returncode != 0:
+        sys.exit(f"  the validator has no {CONTAINER_ALIASES}: the stack predates ING-06, run make up")
+    ALIASES.with_name(ALIASES.name + ".drill-tmp").unlink(missing_ok=True)   # left by a killed drill
+    current = json.loads(ALIASES.read_bytes())    # a broken map would fail every run
+    leaked = sorted(set(F1_ALIASES) & set(current.get("aliases", {})))
+    if leaked:
+        sys.exit(f"  {ALIASES.relative_to(ROOT)} already maps {leaked}: a drill was killed before it "
+                 f"put the file back. Restore it (git checkout -- that file) and run again")
 
 
 def passed(scenario, r):
@@ -375,7 +501,9 @@ def passed(scenario, r):
         return False
     if scenario == "f1":
         return (r["corrupt_in_dlq"] == r["corrupt_injected"] > 0 and r["stored_during_burst"] > 0
-                and r.get("fresh_after_revert_s") is not None)
+                and r.get("fresh_after_revert_s") is not None
+                and r.get("recovery_s") is not None and r.get("replay_exit") == 0
+                and r.get("corrupt_replayed") == 0)
     return r.get("recovery_s") is not None and r["missing"] == 0 and r["duplicates"] == 0
 
 
@@ -387,27 +515,36 @@ def main(argv=None):
     ap.add_argument("--warmup-s", type=float, default=30)
     a = ap.parse_args(argv)
 
-    replay_ok = a.scenario == "f1" and replay_available()
+    if a.scenario == "f1":
+        preflight_f1()
     started = datetime.datetime.now(datetime.timezone.utc)
     print(f"{a.scenario.upper()} x {a.runs} on {a.profile}")
-    runs = []
-    for i in range(1, a.runs + 1):
-        print(f"run {i}/{a.runs}")
-        run_id = start_run(a.profile, a.warmup_s)
-        r = f1(run_id, replay_ok) if a.scenario == "f1" else f2(run_id)
-        r["pass"] = passed(a.scenario, r)
-        runs.append(r)
-
-    keys = (["detect_s", "burst_s", "worst_freshness_s", "fresh_after_revert_s", "recovery_s"]
+    keys = (["detect_s", "burst_s", "worst_freshness_s", "fresh_after_revert_s", "replay_step_s",
+             "recovery_s"]
             if a.scenario == "f1" else
             ["stale_detect_s", "lag_detect_s", "detect_s", "flink_noticed_s", "recovery_s",
              "outage_s", "lag_recovered_s"])
-    out = {"scenario": a.scenario, "profile": a.profile, "started": started.isoformat(timespec="seconds"),
-           "host": platform.node(), "target_detect_s": TARGET_S, "runs": runs,
-           "summary": summarize(runs, keys), "all_pass": all(r["pass"] for r in runs)}
     RESULTS.mkdir(exist_ok=True)
     path = RESULTS / f"{started:%Y-%m-%dT%H%M}_{a.scenario}.json"
-    path.write_text(json.dumps(out, indent=2) + "\n")
+    runs = []
+
+    def save():
+        """Written after every run, so a run that stops the drill keeps the ones before it."""
+        out = {"scenario": a.scenario, "profile": a.profile, "started": started.isoformat(timespec="seconds"),
+               "host": platform.node(), "target_detect_s": TARGET_S, "runs_requested": a.runs, "runs": runs,
+               "summary": summarize(runs, keys),
+               "all_pass": len(runs) == a.runs and all(r["pass"] for r in runs)}
+        path.write_text(json.dumps(out, indent=2) + "\n")
+        return out
+
+    for i in range(1, a.runs + 1):
+        print(f"run {i}/{a.runs}")
+        run_id = start_run(a.profile, a.warmup_s)
+        r = f1(run_id) if a.scenario == "f1" else f2(run_id)
+        r["pass"] = passed(a.scenario, r)
+        runs.append(r)
+        save()
+    out = save()
 
     print(f"\n{a.scenario.upper()} summary ({len(runs)} runs, {a.profile})")
     for k, v in out["summary"].items():
@@ -417,7 +554,6 @@ def main(argv=None):
         print(f"  recovery             {note}")
     print(f"  results              {path.relative_to(ROOT)}")
     return 0 if out["all_pass"] else 1
-
 
 if __name__ == "__main__":
     sys.exit(main())
