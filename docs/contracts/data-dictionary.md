@@ -1,6 +1,6 @@
 # Data dictionary
 
-**Version:** v1 · 2026-10-29 ([L-contracts-v1](../decisions/log.md))
+**Version:** v1.1 · 2026-11-07: replay `connection_id`, `line_no` and `ingested_at` (ING-06, [L-replay](../decisions/log.md)). v1 · 2026-10-29 ([L-contracts-v1](../decisions/log.md))
 
 This is every field name used at every layer of Pulse: Kafka headers, message
 values, ledger events, database columns and metric labels. The other contracts use
@@ -42,23 +42,23 @@ only adds lineage.
 | `first_ts` | string (timestamp) | UTC | yes | connector | `ingest-ledger` | On `run_started`: the emulator `ts` of the line that started the run, or of the control-record `profile` entry when `cause` is `restart_check` |
 | `first_device` | string | — | yes | connector | `ingest-ledger` | On `run_started`: the device whose reset started the run. `null` for `restart_check`. |
 | `cause` | string | — | yes | connector | `ingest-ledger` | On `run_started`: `seq_reset` (found in the stream) or `restart_check` (a profile change while the connector was down) |
-| `connection_id` | string | — | no | connector | `raw-events` header | One TCP connection to the emulator, for example `c-0007` |
-| `line_no` | integer | — | no | connector | `raw-events` header | Position of the line within its connection, from 1. Gives arrival order. |
-| `ingested_at` | string (ISO-8601) | UTC | no | connector | `raw-events` header | When the connector framed the complete line |
+| `connection_id` | string | — | no | connector, replay | `raw-events` header | One TCP connection to the emulator, for example `c-0007`; on a replayed line, one replay run, for example `replay-20261107-1922-a7f3c2` ([raw-events](raw-events.md#replays)) |
+| `line_no` | integer | — | no | connector, replay | `raw-events` header | Position of the line within its connection (or replay run), from 1. Gives arrival order. |
+| `ingested_at` | string (ISO-8601) | UTC | no | connector | `raw-events` header | When the connector framed the complete line. A replay keeps the original's. |
 | `origin` | string | — | no | connector, replay | `raw-events` header | `live`, `spill` or `dlq_replay` (see [Values](#values)) |
 | `replay_of` | string | — | yes | replay | `raw-events` header | The `dlq_id` being replayed. Set only when `origin` is `dlq_replay`. |
 | `flags` | string (comma-separated) | — | yes | connector | `raw-events` header | Zero or more of `key_fallback`, `oversize`, `cut_at_disconnect` |
 | `validated_at` | string (ISO-8601) | UTC | no | validator | `valid-events`, `dlq-events` | When the validator accepted or rejected the line |
 | `contract_version` | string | — | no | validator | `valid-events`, `dlq-events` | The first 12 hex characters of the sha256 of the `schema.json` used, plus `+a<n>` when alias map version n was applied |
 | `aliases_applied` | array of strings | — | yes | validator | `valid-events` | Schema field names filled in from the alias map on a replayed line ([valid-events](valid-events.md#rules)) |
-| `dlq_id` | string | — | no | validator | `dlq-events` | A unique id for one rejected line: `<source_id>:<connection_id>:<line_no>`. A replay uses its own `connection_id` (`replay-NNNN`), so every attempt is unique. |
+| `dlq_id` | string | — | no | validator | `dlq-events` | A unique id for one rejected line: `<source_id>:<connection_id>:<line_no>`. A replay run uses its own `connection_id` (`replay-YYYYMMDD-HHMM-<6 hex>`), so every attempt is unique. |
 | `raw_line` | string | — | no | validator | `dlq-events` | The raw line as text (UTF-8; invalid bytes replaced) |
 | `raw_line_b64` | string | — | no | validator | `dlq-events` | The exact original bytes, base64-encoded; replay uses these |
 | `reason_code` | string | — | no | validator | `dlq-events` | The first failure (see [Values](#values)). Also a metric label. |
 | `rule` | string | — | no | validator | `dlq-events` | The schema rule that failed, as a JSON pointer into `schema.json`, for example `/properties/spo2_pct/maximum` |
 | `detail` | array of objects | — | no | validator | `dlq-events` | Every failure found, each with `reason_code`, `rule` and `message` |
 | `dlq_at` | string (timestamp) | UTC | no | database | `dlq_events` table | Insert time of the DLQ row, from `clock_timestamp()` |
-| `replayed_at` | string (timestamp) | UTC | yes | replay | `dlq_events` table | When this row was replayed. Replay only picks rows where it is empty. |
+| `replayed_at` | string (timestamp) | UTC | yes | replay | `dlq_events` table | When this row's bytes were re-sent, set once Kafka acknowledged it. A failed replay (the new row written when a replayed line fails again) starts empty. Replay only picks rows where it is empty ([dlq-events](dlq-events.md#replay)). |
 | `is_late` | boolean | — | no | Flink | `telemetry` table | True when `ts` was below the watermark (max `ts` seen − 10 s) on arrival |
 | `stored_at` | string (timestamp) | UTC | no | database | `telemetry` table | Insert or update time, from `clock_timestamp()` (not `now()`, which is the transaction start) |
 | `last_seen_at` | string (timestamp) | UTC | no | database | `device_state` table | When the latest event for this device was stored. Used for the active/silent status. |

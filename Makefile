@@ -47,6 +47,10 @@ run-start:       ## start a run: make run-start PROFILE=soak-200 (prints the new
 	@test -n "$(PROFILE)" || { echo "  usage: make run-start PROFILE=<emulator preset>"; exit 1; }
 	$(COMPOSE) run --rm pulsectl run start --profile $(PROFILE)
 
+dlq-replay:      ## replay DLQ rows (ADR-0009): make dlq-replay ARGS="--run <run_id> --reason missing_field"
+	@test -n "$(ARGS)" || { echo "  usage: make dlq-replay ARGS=\"--run <run_id> [--reason CODE] [--since TS] [--until TS] [--retry] [--dry-run]\""; exit 1; }
+	$(COMPOSE) run --rm pulsectl dlq replay $(ARGS)
+
 preflight:       ## RULE 3 - confirm no stale process is holding our ports
 	@for p in $${EMULATOR_DATA_PORT:-9000} $${EMULATOR_CONTROL_PORT:-9001} $${KAFKA_PORT:-29092} \
 	         $${CONSOLE_PORT:-8080} $${FLINK_UI_PORT:-8082} $${TIMESCALEDB_PORT:-5432} \
@@ -97,4 +101,4 @@ f2:              ## REL-04: F2 Flink TaskManager killed, timed (RUNS=3, PROFILE=
 config:          ## validate docker-compose.yml
 	$(COMPOSE) config -q && echo "  docker-compose.yml is valid"
 
-.PHONY: help up tools down clean logs topics tail-raw counts reset preflight mem ports targets psql db-reset flink-run flink-jobs f1 f2 config
+.PHONY: help up tools down clean logs topics tail-raw counts reset dlq-replay preflight mem ports targets psql db-reset flink-run flink-jobs f1 f2 config

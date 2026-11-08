@@ -205,11 +205,15 @@ services:
       DLQ_TOPIC: dlq-events
       GROUP_ID: pulse-validator
       SCHEMA_PATH: /app/schema.json
+      ALIASES_PATH: /app/validator-conf/aliases.json
       METRICS_PORT: "8000"
     volumes:
       # vendored and read-only: baking it into the image would make
       # contract_version name a schema nobody can see
       - ./emulator/schema.json:/app/schema.json:ro
+      # the alias map for replayed lines (ING-06). The folder, not the file: an
+      # editor saves by rename, and a file mount would keep showing the old file
+      - ./src/ingestion/validator:/app/validator-conf:ro
     expose: ["8000"]                   # /metrics for Prometheus, on the compose network only
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:8000/metrics',timeout=3)\""]
@@ -234,14 +238,20 @@ services:
     entrypoint: ["python", "-u", "pulsectl.py"]
     command: ["--help"]                 # harmless default for `make tools`
     depends_on:
-      emulator: { condition: service_healthy }
-      kafka:    { condition: service_healthy }
-      topics:   { condition: service_completed_successfully }
+      emulator:    { condition: service_healthy }
+      kafka:       { condition: service_healthy }
+      topics:      { condition: service_completed_successfully }
+      timescaledb: { condition: service_healthy }   # dlq replay reads dlq_events
     environment:
       EMULATOR_HOST: emulator
       EMULATOR_CONTROL_PORT: "9001"
       KAFKA_BOOTSTRAP: kafka:9092
       LEDGER_TOPIC: ingest-ledger
+      RAW_TOPIC: raw-events
+      PGHOST: timescaledb
+      PGDATABASE: pulse
+      PGUSER: pulse
+      PGPASSWORD: ${POSTGRES_PASSWORD:-pulse}
     networks: [pulse]
     mem_limit: 128m
     restart: "no"

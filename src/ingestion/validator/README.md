@@ -24,6 +24,7 @@ KAFKA_BOOTSTRAP=localhost:29092 python src/ingestion/validator/validator.py
 | `DLQ_TOPIC` | `dlq-events` | rejected |
 | `GROUP_ID` | `pulse-validator` | the consumer group the lag panel shows |
 | `SCHEMA_PATH` | nearest `emulator/schema.json`, else `/app/schema.json` | |
+| `ALIASES_PATH` | `aliases.json` next to `validator.py` | `/app/validator-conf/aliases.json` under Compose |
 | `COMMIT_EVERY_N` / `COMMIT_EVERY_S` | 500 / 2 | flush-then-commit cadence |
 
 ## What it guarantees
@@ -44,14 +45,23 @@ KAFKA_BOOTSTRAP=localhost:29092 python src/ingestion/validator/validator.py
   flushed, so a crash re-validates rather than losing a line. Duplicates are
   Processing's problem by [ADR-0002](../../../docs/decisions/adr/0002-correctness-model.md).
 
-## What it deliberately does not do yet
+## The alias map (ING-06)
 
-| Missing | Why | Lands in |
-|---|---|---|
-| The alias map (`aliases.json`, `aliases_applied`, `contract_version` suffix `+a<n>`) | It applies only to `origin=dlq_replay`, and nothing can produce a replayed line yet | ING-06 |
+`aliases.json` maps a renamed field to its schema name, for replayed lines only
+(`origin=dlq_replay`). Live lines are never mapped (stretch goal S1). The rules are in
+[valid-events.md#rules](../../../docs/contracts/valid-events.md#rules).
 
-`aliases_applied` is therefore always `null`, and ING-04's row in
-[tasks](../../../docs/plan/tasks.md) stays open until the alias map lands.
+- **It ships empty** (`{"version": 0, "aliases": {}}`). Adding the rename is the
+  "update validation" step of F1 ([ADR-0009](../../../docs/decisions/adr/0009-dlq-replay-path.md)).
+- **It is re-read when it changes** (its mtime, size or inode), checked on each
+  replayed line. Under Compose this folder is mounted at `/app/validator-conf`, a
+  folder and not the file, because an editor saves by rename. An edit reaches the
+  container after a short delay (44 ms measured idle on Docker Desktop).
+- **A file it cannot read keeps the previous map** and logs an error. A missing file
+  is the empty map. The alias file never stops live validation.
+- **What it writes:** `aliases_applied` lists the schema names it filled in, and
+  `contract_version` gets `+a<version>`. A replayed line that still fails keeps its
+  original bytes in `raw_line_b64`.
 
 ## Open question for the contract
 
