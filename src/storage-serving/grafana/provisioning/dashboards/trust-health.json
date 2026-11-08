@@ -184,7 +184,7 @@
       "id": 3,
       "type": "stat",
       "title": "End-to-end delay (p95)",
-      "description": "p95 of stored_at - ts over the last minute, against the 5 s target (add up to 1 s for the live view refresh).",
+      "description": "p95 of stored_at - ts over the last minute, against the 5 s target (add up to 1 s for the live view refresh). DLQ replays are left out: their delay is the time they sat in the DLQ.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "timescaledb"
@@ -205,7 +205,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "SELECT percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM stored_at - ts)) AS \"p95\" FROM telemetry WHERE stored_at > now() - interval '1 minute'"
+          "rawSql": "SELECT percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM stored_at - ts)) AS \"p95\" FROM telemetry WHERE stored_at > now() - interval '1 minute' AND origin <> 'dlq_replay'"
         }
       ],
       "fieldConfig": {
@@ -345,7 +345,7 @@
         "w": 8,
         "h": 8
       },
-      "description": "Invalid events set aside in the DLQ for the selected run, by reason. F1 turns this red.",
+      "description": "Invalid events set aside in the DLQ for the selected run, by reason. F1 turns this red. A replay that fails again is not counted twice (replay_of is null).",
       "targets": [
         {
           "refId": "A",
@@ -356,7 +356,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "SELECT reason_code AS \"Reason\", count(*) AS \"Events\" FROM dlq_events WHERE run_id = '$run' GROUP BY reason_code UNION ALL SELECT 'none', 0 WHERE EXISTS (SELECT 1 FROM ingest_ledger WHERE run_id = '$run') AND NOT EXISTS (SELECT 1 FROM dlq_events WHERE run_id = '$run') UNION ALL SELECT 'no data', NULL WHERE NOT EXISTS (SELECT 1 FROM ingest_ledger WHERE run_id = '$run') ORDER BY 2 DESC NULLS LAST"
+          "rawSql": "SELECT reason_code AS \"Reason\", count(*) AS \"Events\" FROM dlq_events WHERE run_id = '$run' AND replay_of IS NULL GROUP BY reason_code UNION ALL SELECT 'none', 0 WHERE EXISTS (SELECT 1 FROM ingest_ledger WHERE run_id = '$run') AND NOT EXISTS (SELECT 1 FROM dlq_events WHERE run_id = '$run') UNION ALL SELECT 'no data', NULL WHERE NOT EXISTS (SELECT 1 FROM ingest_ledger WHERE run_id = '$run') ORDER BY 2 DESC NULLS LAST"
         }
       ],
       "fieldConfig": {

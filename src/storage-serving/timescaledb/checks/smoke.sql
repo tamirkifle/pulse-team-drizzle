@@ -70,7 +70,8 @@ SELECT count(*) FROM reconciliation
 WHERE run_id = :'run_id' AND outcome IN ('unexplained', 'pipeline_loss');
 
 \echo '6. Contract query: DLQ by reason (expect malformed_json 1)'
-SELECT reason_code, count(*) FROM dlq_events WHERE run_id = :'run_id' GROUP BY reason_code;
+SELECT reason_code, count(*) FROM dlq_events WHERE run_id = :'run_id' AND replay_of IS NULL
+GROUP BY reason_code;
 
 ROLLBACK;
 \echo 'Smoke check finished; sample rows rolled back.'

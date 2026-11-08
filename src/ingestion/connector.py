@@ -495,8 +495,8 @@ def read_raw_tail(timeout_s=10.0, consumer=None):
     line of the source in raw-events).
 
     Reads each partition from TAIL_S before now, or its last TAIL_MAX records if
-    nothing is that recent. Live lines of this source only: a DLQ replay carries
-    a fresh ingested_at. Returns ({(device, run): (seq, ts)} with the highest seq,
+    nothing is that recent. Live lines of this source only: a DLQ replay keeps
+    its original ingested_at and seq, and it is not a line of the stream. Returns ({(device, run): (seq, ts)} with the highest seq,
     newest ingested_at as epoch seconds or None)."""
     from confluent_kafka import TopicPartition
     c = consumer
