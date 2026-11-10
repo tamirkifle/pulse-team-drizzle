@@ -78,12 +78,17 @@ Agreed on Oct 15 ([L-failures](decisions/log.md)).
 | **What** | 50 corrupt events (mixed) plus a 15 s schema change | The Flink TaskManager is killed mid-run |
 | **Detected by** | The DLQ count and reason panels | Consumer lag rises, and the live view goes stale on the health view |
 | **Impact** | Bad events are kept out of the live view, and the stream keeps flowing | The live view stops updating until Flink is back. Events keep landing in Kafka, so nothing is lost. |
-| **Recovery** | Bad events go to the DLQ. Renamed-field events are replayed after the rename is added to the validator's alias map ([ADR-0009](decisions/adr/0009-dlq-replay-path.md); steps in [ingestion](../src/ingestion/README.md#dlq-replay-ing-06)). Corrupt events stay in the DLQ for inspection. | Flink restarts from its last checkpoint: no loss, and no duplicates stored |
+| **Recovery** | Bad events go to the DLQ. Renamed-field events are replayed after the rename is added to the validator's alias map ([ADR-0009](decisions/adr/0009-dlq-replay-path.md); steps in the [runbook](runbook.md#failure-drills-f1-and-f2)). Corrupt events stay in the DLQ for inspection. | Flink restarts from its last checkpoint: no loss, and no duplicates stored |
 | **Target** | Detected in ≤ 2 min; recovery steps documented and timed over 3 runs | Detected in ≤ 2 min; recovery steps documented and timed over 3 runs |
 | **Pass** | 100 % of the injected invalid events we received are in the DLQ; replayed events are stored; 0 unexplained loss | 0 unexplained loss and 0 duplicates stored, checked by reconciliation |
 
 F1 recovery time runs from the first `dlq_at` of the burst to the `stored_at` of the
 last recovered row.
+
+`make f1` and `make f2` run both scenarios 3 times and record the times
+([drills](../src/reliability-devops/drills/README.md), REL-04). The results are rows
+`REL-04-F1` and `REL-04-F2` in [benchmarks](benchmarks.md#tests), and the recovery
+steps are in the [runbook](runbook.md#failure-drills-f1-and-f2).
 
 ## Engine comparison
 

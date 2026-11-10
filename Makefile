@@ -8,7 +8,7 @@ COMPOSE := docker compose
 export BUILDX_NO_DEFAULT_ATTESTATIONS := 1
 
 help:            ## show this help
-	@grep -hE '^[a-z-]+:.*?##' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n",$$1,$$2}'
+	@grep -hE '^[a-z0-9-]+:.*?##' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n",$$1,$$2}'
 
 up:              ## start the core stack and submit the thin-slice Flink job (once; FLINK_JOB= to skip)
 	$(COMPOSE) up -d --build
@@ -92,7 +92,13 @@ flink-run:       ## submit a PyFlink job from src/processing/: make flink-run JO
 flink-jobs:      ## list the jobs on the Flink cluster
 	$(COMPOSE) run --rm flink-client list -m flink-jobmanager:8081
 
+f1:              ## REL-04: F1 bad-data burst, timed (RUNS=3, PROFILE=soak-200)
+	python3 src/reliability-devops/drills/drill.py f1 --runs $(or $(RUNS),3) --profile $(or $(PROFILE),soak-200)
+
+f2:              ## REL-04: F2 Flink TaskManager killed, timed (RUNS=3, PROFILE=soak-200)
+	python3 src/reliability-devops/drills/drill.py f2 --runs $(or $(RUNS),3) --profile $(or $(PROFILE),soak-200)
+
 config:          ## validate docker-compose.yml
 	$(COMPOSE) config -q && echo "  docker-compose.yml is valid"
 
-.PHONY: help up tools down clean logs topics tail-raw counts reset dlq-replay preflight mem ports targets psql db-reset flink-run flink-jobs config
+.PHONY: help up tools down clean logs topics tail-raw counts reset dlq-replay preflight mem ports targets psql db-reset flink-run flink-jobs f1 f2 config
