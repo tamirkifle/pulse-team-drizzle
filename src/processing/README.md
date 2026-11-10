@@ -275,15 +275,20 @@ when a seq matches several is [L-recon-order](../../docs/decisions/log.md) (Draf
 `pipeline_loss` and `unexplained` must both be 0. O6 (warm-up) is not produced: a run's seqs start at
 1, and what a late connect missed is in the connector's gap record (O5).
 
-**Final pass.** When a run ends is not settled yet (#19), so the run-end pass is run by hand:
+**Final pass.** A run ends at the next run's `run_started` (#19). End it with a short cooldown run,
+not `/stop`: `/stop` drops what the emulator still holds (its send queues and held late events), and
+those seqs would be unexplained. The cooldown run needs devices, or the connector never writes its
+`run_started`.
 
 ```bash
-make recon-final RUN=<run_id>    # every seq of the run, in its own container; prints the counts, exit 1 if any unexplained
+make run-start PROFILE=normal-10    # cooldown run: ends the run before it
+make recon-final RUN=<run_id>       # every seq of the run, in its own container; prints the counts
 ```
 
-On a run that is still storing rows, it keeps the 30 s horizon, so a seq in `raw-events` that is not
-stored yet is not called lost. Stop the stream first (`curl -X POST localhost:9001/stop`) for a pass over
-every seq.
+`recon-final` waits until 30 s (the L-recon-live settle horizon) have passed since the next
+`run_started`, so late events and pipeline delay are in. It exits 0 when nothing is unexplained,
+1 when something is, and 2 when the run has no next `run_started` yet (it is still streaming).
+After that, `/stop` only drops cooldown events, which nobody counts.
 
 **M1** ([test plan](../../docs/test-plan.md#m1-zero-unexplained-events)): `src/processing/reconciliation/m1.sh` runs it end to end and exits 0 when nothing is unexplained.
 

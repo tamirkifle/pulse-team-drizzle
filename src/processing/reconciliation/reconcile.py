@@ -13,8 +13,10 @@ Each pass (L-recon-live, docs/contracts/database.md "reconciliation"):
   4. writes the changed `reconciliation` rows and each anomaly's `coverage`;
   5. sets pulse_reconciliation_unexplained and ..._last_pass_timestamp_seconds.
 
-The current run is the newest `run_started` of SOURCE_ID in the ingest ledger. When a
-run ends is not settled yet (asked on #19), so the final pass is run by hand for now.
+The current run is the newest `run_started` of SOURCE_ID in the ingest ledger. A run
+ends at the next run's `run_started` (a profile change closes the run cleanly; /stop
+drops what the emulator still holds). The final pass runs SETTLE_S after that, so late
+events and pipeline delay are in; on a run with no next run it exits 2 (#19).
 
 raw-events is read from the beginning (24 h retention) by a background consumer that
 keeps only (device, seq) per run. A final pass waits until it has caught up.
@@ -185,13 +187,7 @@ def evidence(db, run_id, raw, entries, final):
             ev.held.append((a, dev, det["seq"], held, held + int(float(det.get("delay_s", 0)) * 1000)))
         elif det.get("event") == "reset_to_normal":
             ev.resets.append(ms(e["ts"]))
-    # A final pass on a run that is still storing rows would see seqs that are in
-    # raw-events but not yet in telemetry, so it keeps the settle horizon until the run
-    # has been quiet for SETTLE_S.
-    live = db.execute(
-        "SELECT max(stored_at) > now() - make_interval(secs => %s) FROM telemetry "
-        "WHERE source_id = %s AND run_id = %s", (SETTLE_S, SOURCE_ID, run_id)).fetchone()[0]
-    if not final or live:
+    if not final:   # a final pass starts SETTLE_S after the run ended (main)
         ev.upto = dict(db.execute(
             "SELECT device_id, max(seq) FROM telemetry WHERE source_id = %s AND run_id = %s "
             "AND ts < now() - make_interval(secs => %s) GROUP BY device_id",
@@ -242,11 +238,19 @@ def main():
     ap.add_argument("--final", action="store_true", help="every seq, once, then exit")
     args = ap.parse_args()
 
-    raw = RawSeen()
     with psycopg.connect(autocommit=True) as db:   # PGHOST, PGUSER, ... from the environment
         if args.final:
+            all_runs = runs(db)
+            run_id = args.run or all_runs[-1][0]
+            ids = [r for r, _ in all_runs]
+            if run_id not in ids or ids.index(run_id) == len(ids) - 1:
+                print(f"{run_id}: no next run_started, so the run has not ended. Start the next "
+                      "run first (make run-start PROFILE=normal-10), then run this again.")
+                return 2
+            ended_ms = all_runs[ids.index(run_id) + 1][1]
+            time.sleep(max(0, ended_ms / 1000 + SETTLE_S - time.time()))
+            raw = RawSeen()   # after the wait: it catches up to the topic's end as of now
             raw.caught_up.wait()
-            run_id = args.run or runs(db)[-1][0]
             total, n, _ = one_pass(db, raw, run_id, True, {})
             print(f"{run_id}: {total} expected seqs, {n} unexplained (pipeline_loss + unexplained)")
             for o, c in db.execute("SELECT outcome, count(*) FROM reconciliation WHERE run_id = %s "
@@ -254,6 +258,7 @@ def main():
                 print(f"  {o:24} {c}")
             return 0 if n == 0 else 1
 
+        raw = RawSeen()
         start_http_server(METRICS_PORT)
         last, last_run = {}, None
         while True:

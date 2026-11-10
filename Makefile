@@ -47,7 +47,7 @@ run-start:       ## start a run: make run-start PROFILE=soak-200 (prints the new
 	@test -n "$(PROFILE)" || { echo "  usage: make run-start PROFILE=<emulator preset>"; exit 1; }
 	$(COMPOSE) run --rm pulsectl run start --profile $(PROFILE)
 
-recon-final:     ## PRC-05: final reconciliation pass for a run: make recon-final RUN=<run_id> (exit 1 if any unexplained)
+recon-final:     ## PRC-05: final reconciliation pass for a run: make recon-final RUN=<run_id> (after the next run_started; exit 1 if any unexplained, 2 if the run has not ended)
 	@test -n "$(RUN)" || { echo "  usage: make recon-final RUN=<run_id>"; exit 1; }
 	$(COMPOSE) run --rm --no-deps reconciliation python -u reconcile.py --run $(RUN) --final
 
