@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+"""PRC-05 reconciliation: every expected seq of a run gets one outcome (ADR-0002).
+
+    python reconcile.py                      # service: a pass every 60 s on the current run
+    python reconcile.py --run <id> --final   # one final pass over every seq of a run, then exit
+
+Each pass (L-recon-live, docs/contracts/database.md "reconciliation"):
+  1. reads GET /control-record and upserts the run's entries into `control_record`;
+  2. loads the run's evidence: telemetry, dlq_events, the ledger's gap records, the
+     control record, and the (device, seq) pairs seen in raw-events;
+  3. classifies with outcomes.py, over the seqs older than the 30 s settle horizon
+     during a run, or every seq in a final pass;
+  4. writes the changed `reconciliation` rows and each anomaly's `coverage`;
+  5. sets pulse_reconciliation_unexplained and ..._last_pass_timestamp_seconds.
+
+The current run is the newest `run_started` of SOURCE_ID in the ingest ledger. When a
+run ends is not settled yet (asked on #19), so the final pass is run by hand for now.
+
+raw-events is read from the beginning (24 h retention) by a background consumer that
+keeps only (device, seq) per run. A final pass waits until it has caught up.
+"""
+import argparse, json, os, re, sys, threading, time, urllib.request
+from itertools import islice
+from datetime import datetime
+
+import psycopg
+from psycopg.types.json import Jsonb
+from confluent_kafka import OFFSET_BEGINNING, Consumer, TopicPartition
+from prometheus_client import Gauge, start_http_server
+
+from outcomes import RunEvidence, classify, coverage, unexplained
+
+BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP", "localhost:29092")
+RAW_TOPIC = os.getenv("RAW_TOPIC", "raw-events")
+EMULATOR = os.getenv("EMULATOR_CONTROL_URL", "http://localhost:9001")
+SOURCE_ID = os.getenv("SOURCE_ID", "emu-1")
+PASS_S = float(os.getenv("PASS_S", "60"))
+SETTLE_S = float(os.getenv("SETTLE_S", "30"))   # covers the 10 s lateness bound + 5 s budget
+METRICS_PORT = int(os.getenv("METRICS_PORT", "8000"))
+
+UNEXPLAINED = Gauge("pulse_reconciliation_unexplained",
+                    "Expected seqs of the current run that are pipeline_loss or unexplained")
+LAST_PASS = Gauge("pulse_reconciliation_last_pass_timestamp_seconds",
+                  "Unix time of the last completed reconciliation pass")
+
+SEQ = re.compile(rb'"seq":\s*(\d+)\s*[,}]')   # an integer followed by , or } (raw-events "Runs")
+
+
+def ms(iso):
+    """Epoch ms from the contracts' ISO-8601 text, or None."""
+    if not iso:
+        return None
+    return int(datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp() * 1000)
+
+
+class RawSeen:
+    """Background raw-events reader: the (device, seq) pairs of each run, from the topic's start.
+
+    One bitmap per (run, device), a bit per seq, so 24 h of soak-200 stays a few MB.
+    """
+
+    def __init__(self):
+        self.bits, self.lock = {}, threading.Lock()   # (run_id, device) -> bytearray
+        self.caught_up = threading.Event()
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _add(self, run_id, device, seq):
+        b = self.bits.setdefault((run_id, device), bytearray())
+        if seq // 8 >= len(b):
+            b.extend(bytes(seq // 8 + 1 - len(b)))
+        b[seq // 8] |= 1 << (seq % 8)
+
+    def get(self, run_id):
+        """The run's (device, seq) pairs, as a RawView (a copy of its bitmaps)."""
+        with self.lock:
+            return RawView({d: bytes(b) for (r, d), b in self.bits.items() if r == run_id})
+
+
+    def _run(self):
+        c = Consumer({"bootstrap.servers": BOOTSTRAP, "group.id": "pulse-reconciliation",
+                      "enable.auto.commit": False,
+                      "queued.max.messages.kbytes": 8192})   # prefetch 8 MB, not the 64 MB default
+        parts = c.list_topics(RAW_TOPIC, timeout=30).topics[RAW_TOPIC].partitions
+        tps = [TopicPartition(RAW_TOPIC, p, OFFSET_BEGINNING) for p in parts]
+        marks = {p: c.get_watermark_offsets(TopicPartition(RAW_TOPIC, p), timeout=30) for p in parts}
+        ends = {p: high for p, (low, high) in marks.items() if high > low}   # empty: already caught up
+        c.assign(tps)
+        while True:
+            for m in c.consume(1000, timeout=1.0):
+                if m.error():
+                    continue
+                if m.offset() + 1 >= ends.get(m.partition(), 0):
+                    ends.pop(m.partition(), None)
+                headers = {k: (v or b"").decode() for k, v in (m.headers() or [])}
+                found = SEQ.search(m.value() or b"")
+                if found and m.key() and headers.get("source_id") == SOURCE_ID:
+                    with self.lock:
+                        self._add(headers.get("run_id"), m.key().decode(errors="replace"),
+                                  int(found.group(1)))
+            if not ends:
+                self.caught_up.set()
+
+
+class RawView:
+    """A run's raw-events pairs: `(device, seq) in view` and iteration, without a set."""
+
+    def __init__(self, bits):
+        self.bits = bits
+
+    def __contains__(self, pair):
+        b = self.bits.get(pair[0])
+        return b is not None and pair[1] // 8 < len(b) and bool(b[pair[1] // 8] >> (pair[1] % 8) & 1)
+
+    def __iter__(self):
+        for d, b in self.bits.items():
+            for i, byte in enumerate(b):
+                for j in range(8):
+                    if byte >> j & 1:
+                        yield d, i * 8 + j
+
+
+def control_record():
+    """All entries of GET /control-record."""
+    with urllib.request.urlopen(f"{EMULATOR}/control-record?limit=1000000", timeout=30) as r:
+        return json.load(r)["entries"]
+
+
+def runs(db):
+    """[(run_id, start_ms)] of SOURCE_ID, oldest first, from the run_started records."""
+    rows = db.execute(
+        "SELECT run_id, logged_at, payload->>'first_ts' FROM ingest_ledger "
+        "WHERE source_id = %s AND event = 'run_started' ORDER BY logged_at", (SOURCE_ID,)).fetchall()
+    return [(r, min(int(at.timestamp() * 1000), ms(first) or 1 << 62)) for r, at, first in rows]
+
+
+def entries_of(run_id, entries, all_runs):
+    """The control-record entries whose own ts falls in the run's span."""
+    spans = dict((r, (start, nxt)) for (r, start), (_, nxt)
+                 in zip(all_runs, all_runs[1:] + [(None, 1 << 62)]))
+    start, end = spans.get(run_id, (0, 1 << 62))
+    return [e for e in entries if start <= ms(e["ts"]) < end]
+
+
+def evidence(db, run_id, raw, entries, final):
+    """A RunEvidence for one run, from the database, raw-events and the control record."""
+    ev = RunEvidence(raw=raw.get(run_id))
+    # Streamed from a server-side cursor, and the repeated strings interned: a 30-min
+    # soak-200 run is about 300k rows, which would not fit the 256 MB limit as copies.
+    with db.cursor(name="stored", withhold=True) as cur:
+        cur.itersize = 10_000
+        cur.execute(
+            "SELECT DISTINCT ON (device_id, seq) device_id, seq, is_late, origin FROM telemetry "
+            "WHERE source_id = %s AND run_id = %s ORDER BY device_id, seq, stored_at",
+            (SOURCE_ID, run_id))
+        for d, s, late, origin in cur:
+            ev.stored[(sys.intern(d), s)] = (late, sys.intern(origin))
+    for dlq_id, d, s in db.execute(
+            "SELECT dlq_id, device_id, seq FROM dlq_events WHERE source_id = %s AND run_id = %s "
+            "AND replay_of IS NULL ORDER BY dlq_at", (SOURCE_ID, run_id)):
+        if s is not None:
+            ev.dlq.setdefault((d, s), dlq_id)
+        elif d is not None:
+            ev.dlq_no_seq.setdefault(d, []).append(dlq_id)
+    for at, p in db.execute(
+            "SELECT logged_at, payload FROM ingest_ledger WHERE source_id = %s AND run_id = %s "
+            "AND event = 'gap' ORDER BY logged_at", (SOURCE_ID, run_id)):
+        down = ms(p.get("evicted_at")) or ms(p.get("disconnected_at")) or 0
+        ev.gaps.append((f"gap@{at.isoformat()}", p.get("missing") or {}, down,
+                        ms(p.get("reconnected_at")) or 1 << 62))
+    open_dropouts = {}
+    for e in entries:
+        det = e.get("details") or {}
+        dev, a = det.get("device_id"), e["anomaly_id"]
+        if e["scenario"] == "corrupt" and "seq_replaced" in det:
+            ev.corrupt.append((a, dev, det["seq_replaced"]))
+        elif e["scenario"] == "dropout" and "first_missing_seq" in det:
+            open_dropouts.setdefault(dev, []).append(len(ev.dropouts))
+            ev.dropouts.append((a, dev, det["first_missing_seq"], None))
+        elif e["scenario"] == "dropout" and "last_missing_seq" in det and open_dropouts.get(dev):
+            i = open_dropouts[dev].pop(0)
+            a0, _, first, _ = ev.dropouts[i]
+            ev.dropouts[i] = (a0, dev, first, det["last_missing_seq"])
+        elif e["scenario"] == "late" and "seq" in det:
+            held = ms(det.get("ts") or e["ts"])
+            ev.held.append((a, dev, det["seq"], held, held + int(float(det.get("delay_s", 0)) * 1000)))
+        elif det.get("event") == "reset_to_normal":
+            ev.resets.append(ms(e["ts"]))
+    # A final pass on a run that is still storing rows would see seqs that are in
+    # raw-events but not yet in telemetry, so it keeps the settle horizon until the run
+    # has been quiet for SETTLE_S.
+    live = db.execute(
+        "SELECT max(stored_at) > now() - make_interval(secs => %s) FROM telemetry "
+        "WHERE source_id = %s AND run_id = %s", (SETTLE_S, SOURCE_ID, run_id)).fetchone()[0]
+    if not final or live:
+        ev.upto = dict(db.execute(
+            "SELECT device_id, max(seq) FROM telemetry WHERE source_id = %s AND run_id = %s "
+            "AND ts < now() - make_interval(secs => %s) GROUP BY device_id",
+            (SOURCE_ID, run_id, SETTLE_S)).fetchall())
+    return ev
+
+
+def write(db, run_id, entries, outcomes, covered, last):
+    """Upsert the changed reconciliation rows and the run's control_record entries."""
+    changed = ((SOURCE_ID, run_id, d, s, o, ev) for (d, s), (o, ev) in outcomes.items()
+               if last.get((d, s)) != (o, ev))
+    n = 0
+    with db.transaction():
+        with db.cursor() as cur:
+            while chunk := list(islice(changed, 10_000)):   # in chunks, not one 300k-row list
+                cur.executemany(
+                    "INSERT INTO reconciliation (source_id, run_id, device_id, seq, outcome, evidence) "
+                    "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (source_id, run_id, device_id, seq) "
+                    "DO UPDATE SET outcome = EXCLUDED.outcome, evidence = EXCLUDED.evidence", chunk)
+                last.update({(d, s): (o, ev) for _, _, d, s, o, ev in chunk})
+                n += len(chunk)
+            cur.executemany(
+                "INSERT INTO control_record (source_id, run_id, recorded_at, record_kind, scenario, "
+                "anomaly_id, details, coverage) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) "
+                "ON CONFLICT (source_id, run_id, recorded_at, anomaly_id) "
+                "DO UPDATE SET coverage = EXCLUDED.coverage",
+                [(SOURCE_ID, run_id, e["ts"], e["kind"], e.get("scenario"), e["anomaly_id"],
+                  Jsonb(e.get("details") or {}), covered.get(e["anomaly_id"])) for e in entries])
+    return n
+
+
+def one_pass(db, raw, run_id, final, last):
+    """Reconcile one run; returns (expected seqs, unexplained, rows written)."""
+    entries = control_record()
+    mine = entries_of(run_id, entries, runs(db))
+    ev = evidence(db, run_id, raw, mine, final)
+    outcomes = classify(ev)
+    n = unexplained(outcomes)
+    written = write(db, run_id, mine, outcomes, coverage(ev, outcomes), last)
+    UNEXPLAINED.set(n)
+    LAST_PASS.set(time.time())
+    return len(outcomes), n, written
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--run", help="the run to reconcile (default: the current run)")
+    ap.add_argument("--final", action="store_true", help="every seq, once, then exit")
+    args = ap.parse_args()
+
+    raw = RawSeen()
+    with psycopg.connect(autocommit=True) as db:   # PGHOST, PGUSER, ... from the environment
+        if args.final:
+            raw.caught_up.wait()
+            run_id = args.run or runs(db)[-1][0]
+            total, n, _ = one_pass(db, raw, run_id, True, {})
+            print(f"{run_id}: {total} expected seqs, {n} unexplained (pipeline_loss + unexplained)")
+            for o, c in db.execute("SELECT outcome, count(*) FROM reconciliation WHERE run_id = %s "
+                                   "GROUP BY outcome ORDER BY outcome", (run_id,)):
+                print(f"  {o:24} {c}")
+            return 0 if n == 0 else 1
+
+        start_http_server(METRICS_PORT)
+        last, last_run = {}, None
+        while True:
+            all_runs = runs(db)
+            run_id = args.run or (all_runs[-1][0] if all_runs else None)
+            if run_id and raw.caught_up.is_set():
+                if run_id != last_run:
+                    last, last_run = {}, run_id
+                try:
+                    total, n, written = one_pass(db, raw, run_id, False, last)
+                    print(f"pass {run_id}: {total} seqs checked, {n} unexplained, {written} rows written",
+                          flush=True)
+                except Exception as e:   # one bad pass must not stop the service
+                    last.clear()         # its writes rolled back: the next pass writes every row
+                    print(f"pass {run_id} failed: {e!r}", flush=True)
+            time.sleep(PASS_S)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -276,6 +276,45 @@ services:
       timeout: 5s
       retries: 5
       start_period: 5s
+  # Reconciliation (PRC-05): every 60 s, one outcome for every expected seq of the
+  # current run (ADR-0002, L-recon-live). Serves pulse_reconciliation_unexplained on
+  # /metrics. The code is the Processing pod's, mounted read-only into the shared image.
+  # Final pass for a run: make recon-final RUN=<run_id>
+  reconciliation:
+    image: pulse-py:dev                # built by the connector service
+    pull_policy: never
+    container_name: pulse-reconciliation
+    working_dir: /app/reconciliation
+    command: ["python", "-u", "reconcile.py"]
+    depends_on:
+      emulator:    { condition: service_healthy }
+      kafka:       { condition: service_healthy }
+      timescaledb: { condition: service_healthy }
+      topics:      { condition: service_completed_successfully }
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      RAW_TOPIC: raw-events
+      EMULATOR_CONTROL_URL: http://emulator:9001
+      SOURCE_ID: emu-1
+      PGHOST: timescaledb
+      PGDATABASE: pulse
+      PGUSER: pulse
+      PGPASSWORD: ${POSTGRES_PASSWORD:-pulse}
+      METRICS_PORT: "8000"
+    volumes:
+      - ./src/processing/reconciliation:/app/reconciliation:ro
+    expose: ["8000"]
+    networks: [pulse]
+    # Also the limit of `make recon-final`, a one-off container that holds every seq of a
+    # run at once: above 256m for a 30-min soak-200 run (PRC-05 PR).
+    mem_limit: 512m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:8000/metrics',timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
   # ------------------------------------------------------------ processing
   # Flink session cluster. The Processing pod submits its PyFlink job from the
   # flink-client container below, never from inside the JobManager:

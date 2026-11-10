@@ -19,6 +19,9 @@ See the correctness model in [ADR-0002](../../docs/decisions/adr/0002-correctnes
 | `job/thin_slice.py` | PRC-02/PRC-03 PyFlink job: reads `valid-events`, applies `quality.py`, upserts `telemetry` and `device_state`, inserts `quality_events` |
 | `job/db_rows.py` | PRC-02/PRC-03 SQL and event-to-row mapping, and the late rule. Pure Python, unit-tested in `tests/unit/test_db_rows.py` |
 | `job/quality.py` | PRC-03 rule for one key: late, duplicate, gap. Pure Python, unit-tested in `tests/unit/test_quality.py` |
+| `reconciliation/outcomes.py` | PRC-05 rule: one outcome for every expected seq of a run. Pure Python, unit-tested in `tests/unit/test_outcomes.py` |
+| `reconciliation/reconcile.py` | PRC-05 service (`reconciliation` in Compose): a pass every 60 s, `/metrics` on 8000, and `--final` for a run |
+| `reconciliation/m1.sh` | PRC-05: the M1 test (30 min of `soak-200` with F1's failures, then the final pass) |
 | `tools/late_check.py` | PRC-03-late: injects `late` through the emulator API and checks each held event in the database ([benchmarks](../../docs/benchmarks.md)) |
 | `tools/produce_example.py` | Sends the contract example to `valid-events`, until the validator (ING-04) produces real ones |
 | `plan-b-readiness/` | PRC-09: the ADR-0002 late and gap rules on Spark and on PyFlink, for the Plan B decision. Results in its README |
@@ -240,3 +243,58 @@ is a quick single run.
 Out of scope for F2: a JobManager restart, or a cancel and resubmit. Neither restores
 the checkpoint. A resubmit resumes from the committed Kafka offsets with empty
 `quality.py` state.
+
+## PRC-05: reconciliation
+
+Every expected seq of a run gets exactly one outcome ([ADR-0002](../../docs/decisions/adr/0002-correctness-model.md)),
+written to the `reconciliation` table. `make up` starts the `reconciliation` service. Every 60 s
+([L-recon-live](../../docs/decisions/log.md)) it takes the current run (the newest `run_started` in the
+ingest ledger) and:
+
+1. copies the run's `GET /control-record` entries into `control_record`;
+2. loads `telemetry`, `dlq_events`, the ledger's `gap` records, and the `(device, seq)` pairs seen in
+   `raw-events` (read from the topic's start by a background consumer);
+3. gives each seq older than 30 s its outcome with `outcomes.py`;
+4. writes the rows that changed, and marks each anomaly `seen` or `not_seen`;
+5. sets `pulse_reconciliation_unexplained` (the health view's Unaccounted panel) and
+   `pulse_reconciliation_last_pass_timestamp_seconds`.
+
+A run's expected seqs are, per device, 1 up to the highest seq any source names. Which outcome wins
+when a seq matches several is [L-recon-order](../../docs/decisions/log.md) (Draft):
+
+| Order | Outcome | Evidence |
+|---|---|---|
+| 1 | `O8_recovered`, `O2_stored_late`, `O1_stored` | the `telemetry` row (`origin`, `is_late`) |
+| 2 | `O3_dlq` | a `dlq_events` row for `(device, seq)`, or a corrupt entry's `seq_replaced` matched to an unreadable-seq row of that device |
+| 3 | `pipeline_loss` | in `raw-events`, but neither stored nor in the DLQ |
+| 4 | `O4_dropout` | the control record's `first_missing_seq` … `last_missing_seq` |
+| 5 | `O5_connection_gap` | a ledger `gap` record's `missing` range, or a held late event released during its outage |
+| 6 | `O7_discarded_by_reset` | a held late event with a reset after its hold and before its release (T2.6) |
+| — | `unexplained` | none of the above |
+
+`pipeline_loss` and `unexplained` must both be 0. O6 (warm-up) is not produced: a run's seqs start at
+1, and what a late connect missed is in the connector's gap record (O5).
+
+**Final pass.** When a run ends is not settled yet (#19), so the run-end pass is run by hand:
+
+```bash
+make recon-final RUN=<run_id>    # every seq of the run, in its own container; prints the counts, exit 1 if any unexplained
+```
+
+On a run that is still storing rows, it keeps the 30 s horizon, so a seq in `raw-events` that is not
+stored yet is not called lost. Stop the stream first (`curl -X POST localhost:9001/stop`) for a pass over
+every seq.
+
+**M1** ([test plan](../../docs/test-plan.md#m1-zero-unexplained-events)): `src/processing/reconciliation/m1.sh` runs it end to end and exits 0 when nothing is unexplained.
+
+Look at the result:
+
+```bash
+docker compose exec timescaledb psql -U pulse -d pulse \
+  -c "select outcome, count(*) from reconciliation where run_id = '<run_id>' group by outcome" \
+  -c "select scenario, coverage, count(*) from control_record where run_id = '<run_id>' group by 1, 2"
+```
+
+If the tables were created before the database contract's current keys (for example
+`control_record` keyed on `record_kind`), the inserts fail with "no unique or exclusion constraint
+matching the ON CONFLICT specification": run `make db-reset`.
