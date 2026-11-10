@@ -1,6 +1,6 @@
 # Contract: dlq-events
 
-**Version:** v1 · 2026-10-29 (open questions settled, see [Decisions](#decisions-v1) and [L-contracts-v1](../decisions/log.md))
+**Version:** v1.1 · 2026-11-07: replay selection and the replay `connection_id` (ING-06, [L-replay](../decisions/log.md)). v1 · 2026-10-29 (open questions settled, see [Decisions](#decisions-v1) and [L-contracts-v1](../decisions/log.md))
 **Producer:** Ingestion (validator) · **Consumers:** Ingestion (ingest sink into the `dlq_events` table; replay)
 **Decided by:** [ADR-0001](../decisions/adr/0001-ingest-boundary.md), [ADR-0009](../decisions/adr/0009-dlq-replay-path.md), [L-failures](../decisions/log.md)
 
@@ -22,7 +22,7 @@ fix (M2).
 
 | Field | Type | Unit | Nullable | Notes |
 |---|---|---|---|---|
-| `dlq_id` | string | — | no | `<source_id>:<connection_id>:<line_no>` of the line. A replay is its own producer connection (`connection_id` like `replay-0003`), so every attempt has a new, unique id. |
+| `dlq_id` | string | — | no | `<source_id>:<connection_id>:<line_no>` of the line. Each replay run is its own producer connection (`connection_id` like `replay-20261107-1922-a7f3c2`, see [Replay](#replay)), so every attempt has a new, unique id. |
 | `raw_line` | string | — | no | The line as text, for reading in SQL |
 | `raw_line_b64` | string | — | no | The exact original bytes, base64-encoded. Replay re-publishes these bytes. |
 | `reason_code` | string | — | no | The first failure ([values](data-dictionary.md#values)) |
@@ -53,14 +53,45 @@ fix (M2).
   that is not `rest`, `walk` or `run` gives `rule` `/properties/activity/enum`. There
   is no separate code for an enum.
 - **A late event never lands here.** Being late is not a schema failure.
-- **Replay semantics** are in [ADR-0009](../decisions/adr/0009-dlq-replay-path.md):
-  - an operator re-publishes `raw_line` to `raw-events` with `origin=dlq_replay` and
-    `replay_of=<dlq_id>`
-  - if the line fails again, it returns here as a new record whose `replay_of`
-    points at the previous attempt. The number of attempts is the length of that
-    chain.
-  - replay sends only rows whose `replayed_at` is empty, and sets it, so running
-    replay twice re-sends nothing
+- **Replay semantics** are in [ADR-0009](../decisions/adr/0009-dlq-replay-path.md)
+  and [Replay](#replay) below.
+
+## Replay
+
+`pulsectl dlq replay` (ING-06, [L-replay](../decisions/log.md)):
+
+- **It re-publishes the exact bytes** (`raw_line_b64`) to `raw-events` with
+  `origin=dlq_replay` and `replay_of=<dlq_id>`. The headers are in
+  [raw-events](raw-events.md#replays).
+- **A failed replay** is the new row written here when a replayed line fails
+  again: `origin=dlq_replay`, and `replay_of` is the row that was sent. The row that
+  was sent has `replayed_at`; the new row has none until `--retry` sends it.
+  `replayed_at` means only "this row's bytes were re-sent".
+- **It selects rows by run, reason or time** (`--run`, `--reason`, `--since`/`--until` on
+  `ingested_at`), at least one of them. Of those, it sends only rows that:
+  - have an empty `replayed_at`
+  - are not a failed replay themselves (`origin` is not `dlq_replay`). `--retry`
+    includes them, for a second rule fix.
+  - have no failed replay already (no row has `replay_of` = their `dlq_id`).
+    `make db-reset` refills the table with `replayed_at` empty, and this keeps a line
+    that failed again from starting a second chain. A line that was recovered is sent
+    again after a reset, which the upsert makes harmless.
+  - were not written by this replay run. With `--retry`, its own failures reach the
+    table while it runs.
+- **`replayed_at` is set after Kafka acknowledges the line,** in the same transaction
+  that locked the row (`FOR UPDATE SKIP LOCKED`, so two operators never send one row).
+  A crash before the commit sends the row again on the next run. That is safe: a
+  recovered event upserts its own `telemetry` row
+  ([ADR-0002](../decisions/adr/0002-correctness-model.md)). Marking first would lose the
+  replay on a crash.
+- **A line that fails again** returns here as a failed replay, whose `replay_of` points
+  at the attempt before it. The attempts form a chain. A re-send after a crash can give
+  one attempt two children.
+- **Running replay twice re-sends nothing**: the first run set `replayed_at` on every
+  row it sent. The rows its failures created have an empty `replayed_at`, but they are
+  failed replays, which only `--retry` sends.
+- **The DLQ-by-reason query counts each line once** (`replay_of IS NULL`,
+  [database](database.md#queries)).
 
 ## Examples
 

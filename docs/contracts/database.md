@@ -1,6 +1,6 @@
 # Contract: database
 
-**Version:** v1.2 · 2026-11-02 (`run_id` in the `ingest_ledger` key, [L-ledger-gaps](../decisions/log.md)) · v1.1 · 2026-11-01 (`quality_events` write rules, [L-quality-events](../decisions/log.md)) · v1 · 2026-10-21 (open questions settled, see [Decisions](#decisions-v1) and [L-db-v1](../decisions/log.md))
+**Version:** v1.3 · 2026-11-07 (DLQ by reason counts a replayed line once; replay sets `replayed_at` after delivery, [L-replay](../decisions/log.md)) · v1.2 · 2026-11-02 (`run_id` in the `ingest_ledger` key, [L-ledger-gaps](../decisions/log.md)) · v1.1 · 2026-11-01 (`quality_events` write rules, [L-quality-events](../decisions/log.md)) · v1 · 2026-10-21 (open questions settled, see [Decisions](#decisions-v1) and [L-db-v1](../decisions/log.md))
 **Producers:** Processing (Flink: `telemetry`, `device_state`, `quality_events`; reconciliation job: `reconciliation`, `control_record`), Ingestion (ingest sink: `dlq_events`, `ingest_ledger`) · **Consumers:** Storage & Serving (Grafana), Processing (reconciliation)
 **Decided by:** [ADR-0002](../decisions/adr/0002-correctness-model.md), [ADR-0003](../decisions/adr/0003-storage-and-freshness.md), [L-dashboard](../decisions/log.md)
 
@@ -123,7 +123,7 @@ Every rejected line, so it can be inspected in SQL.
 
 - **Writer:** the ingest sink, with `ON CONFLICT (dlq_id) DO NOTHING`. Not an upsert:
   re-reading the topic must not clear `replayed_at`.
-- **Updater:** replay sets `replayed_at`.
+- **Updater:** replay sets `replayed_at`, once Kafka has acknowledged the line ([dlq-events](dlq-events.md#replay)).
 - **Readers:** the health view, reconciliation and replay.
 - **Primary key:** `dlq_id`.
 - **Retention:** 7 days, matching the topic, by the scheduled job (see Common rules).
@@ -272,10 +272,11 @@ SELECT count(*) FROM reconciliation
 WHERE run_id = $run_id AND outcome IN ('unexplained', 'pipeline_loss');
 ```
 
-**DLQ by reason:**
+**DLQ by reason:** a line that fails again after a replay has a second row; it counts once.
 
 ```sql
-SELECT reason_code, count(*) FROM dlq_events WHERE run_id = $run_id GROUP BY reason_code;
+SELECT reason_code, count(*) FROM dlq_events WHERE run_id = $run_id AND replay_of IS NULL
+GROUP BY reason_code;
 ```
 
 ## Decisions (v1)
