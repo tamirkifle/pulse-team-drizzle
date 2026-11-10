@@ -28,7 +28,7 @@ The Compose project is named `pulse`. All services share one bridge network,
 | `timescaledb` | `timescale/timescaledb:2.17.2-pg16`, database and user `pulse` | default | 5432:5432 | — | 512 MB | `pg_isready` | exists (REL-02) |
 | `prometheus` | `prom/prometheus:v3.5.0`, 2-day retention | default | 9090:9090 | — | 256 MB | `/-/ready` | exists (REL-02) |
 | `grafana` | `grafana/grafana-oss:11.6.0`, 1 s minimum refresh | default | 3000:3000 | timescaledb, prometheus healthy | 256 MB | `/api/health` | exists (REL-02) |
-| `spark` | Spark (version to pin) | `comparison` | 4040:4040 (UI) | kafka healthy | 2 GB (target) | — | planned |
+| `spark` | `pulse-spark:3.5.3` (built from `infra/spark/`: `apache/spark:3.5.3-python3` + Kafka connector + psycopg), `local[2]`, 1.5 GB driver | `comparison` | 4040:4040 (UI) | kafka, timescaledb healthy; topics done | 2 GB, 2 CPUs | UI lists the app | exists (REL-05) |
 | `pulsectl` | `pulse-py:dev` (one-shot CLI: `run start`, `dlq replay`) | `tools` | — | emulator, kafka, timescaledb healthy; topics done | 128 MB | runs once, then exits | exists (ING-09, ING-06) |
 
 The memory limits marked *target* are budgets, not measurements.
@@ -39,7 +39,7 @@ The memory limits marked *target* are budgets, not measurements.
 |---|---|---|
 | default (no profile) | emulator, kafka, topics, connector, validator, ingest-sink, Flink, TimescaleDB, Prometheus, Grafana | `make up`: the core pipeline |
 | `tools` | console, pulsectl, flink-client | Operator tools. The console is a second direct reader of the emulator, so never run it during a measured run. |
-| `comparison` | spark | Only for the engine comparison ([L-comparison](../decisions/log.md)) |
+| `comparison` | spark | Only for the engine comparison ([L-comparison](../decisions/log.md)). `make comparison` starts it next to the core stack. |
 
 The demo is meant to be the core pipeline only ([L-demo-profile](../decisions/log.md),
 Draft).
@@ -122,6 +122,26 @@ client (a JVM plus Python, about 215 MB) never shares the JobManager's memory.
 Flink keeps checkpoints in the `flink-checkpoints` volume (`/opt/flink/checkpoints`),
 shared by the JobManager and the TaskManager, so a killed TaskManager (F2) can restore.
 
+**Spark (comparison only).** The `spark` service runs one job,
+`src/processing/comparison/spark_job.py`, and splits the work as the pipeline does
+([L-comparison-late](../decisions/log.md)): it upserts each `valid-events` event into
+`telemetry_spark` with Flink's key and upsert, and `telemetry_spark_1m`, defined like
+`telemetry_1m`, computes the minute. So duplicates land on one row, and no event is
+dropped, however late: Spark has no windows, no watermark and no state that grows.
+The job creates both from `comparison/spark_tables.sql` on start; they are not in the
+init SQL or the [database contract](../contracts/database.md), and
+`make comparison-drop` removes them. A fresh run reads from the earliest offsets
+(`STARTING_OFFSETS`), so it sees the same input Flink does. Its checkpoint is inside
+the container: a restart resumes, and `docker compose rm -sf spark` plus
+`make comparison-drop` give the next run a fresh start. Before comparing the two
+aggregates, refresh both over the run (`CALL refresh_continuous_aggregate(...)`): a
+backlog read in seconds can be half-stored when the minute policy refreshes, and that
+minute stays stale until the next refresh. The Kafka connector and
+psycopg are baked into the image, so nothing is downloaded at submit time. Its 2 GB
+ceiling is a ceiling, not usage: check the whole stack with `make mem` while it runs. Spark
+takes about one core at `soak-200`, so for a measured run stop the engine not being
+measured, and the two never compete for CPU (R5).
+
 ## Resources
 
 - **Measured:** with Flink, TimescaleDB, Prometheus and Grafana added, the stack idles
@@ -140,5 +160,4 @@ shared by the JobManager and the TaskManager, so a killed TaskManager (F2) can r
 
 ## Open questions
 
-- **Image version** for Spark (REL-05) needs to be pinned, and it must be multi-arch,
-  because the team has both Apple Silicon and x86 laptops. Everything else is pinned above.
+None at the moment: the Spark image (REL-05) is now pinned above, like the rest.

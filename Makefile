@@ -18,6 +18,14 @@ tools:           ## start the core stack plus the operator console
 	$(COMPOSE) --profile tools up -d --build
 	@echo "  console  http://localhost:$${CONSOLE_PORT:-8080}"
 
+comparison:      ## start Spark for the engine comparison (reads valid-events; run the core stack too)
+	$(COMPOSE) --profile comparison up -d --build spark
+	@echo "  spark ui http://localhost:$${SPARK_UI_PORT:-4040}  (writes telemetry_spark, telemetry_spark_1m)"
+
+comparison-drop: ## drop Spark's comparison tables (stop Spark first; it recreates them on start)
+	$(COMPOSE) exec -T timescaledb psql -U pulse -d pulse -c \
+	  "DROP MATERIALIZED VIEW IF EXISTS telemetry_spark_1m; DROP TABLE IF EXISTS telemetry_spark;"
+
 down:            ## stop everything, keep volumes
 	$(COMPOSE) down
 
@@ -54,7 +62,7 @@ dlq-replay:      ## replay DLQ rows (ADR-0009): make dlq-replay ARGS="--run <run
 preflight:       ## RULE 3 - confirm no stale process is holding our ports
 	@for p in $${EMULATOR_DATA_PORT:-9000} $${EMULATOR_CONTROL_PORT:-9001} $${KAFKA_PORT:-29092} \
 	         $${CONSOLE_PORT:-8080} $${FLINK_UI_PORT:-8082} $${TIMESCALEDB_PORT:-5432} \
-	         $${PROMETHEUS_PORT:-9090} $${GRAFANA_PORT:-3000}; do \
+	         $${PROMETHEUS_PORT:-9090} $${GRAFANA_PORT:-3000} $${SPARK_UI_PORT:-4040}; do \
 	  if lsof -nP -iTCP:$$p -sTCP:LISTEN >/dev/null 2>&1; then \
 	    echo "  port $$p IS IN USE:"; lsof -nP -iTCP:$$p -sTCP:LISTEN | tail -n +2 | sed 's/^/    /'; \
 	  else echo "  port $$p free"; fi; done
@@ -71,6 +79,7 @@ ports:           ## where everything is
 	@echo "  timescaledb       tcp  localhost:$${TIMESCALEDB_PORT:-5432}           (in-network: timescaledb:5432, db/user pulse)"
 	@echo "  prometheus        http://localhost:$${PROMETHEUS_PORT:-9090}      (in-network: prometheus:9090)"
 	@echo "  grafana           http://localhost:$${GRAFANA_PORT:-3000}      (in-network: grafana:3000, admin/admin)"
+	@echo "  spark ui          http://localhost:$${SPARK_UI_PORT:-4040}      (comparison profile only: make comparison)"
 
 targets:         ## which Prometheus scrape targets are up (REL-03)
 	@curl -fsS localhost:$${PROMETHEUS_PORT:-9090}/api/v1/targets | python3 -c 'import json,sys; [print("  %-6s %-15s %s" % (t["health"], t["labels"]["job"], t["scrapeUrl"])) for t in json.load(sys.stdin)["data"]["activeTargets"]]'
@@ -101,4 +110,4 @@ f2:              ## REL-04: F2 Flink TaskManager killed, timed (RUNS=3, PROFILE=
 config:          ## validate docker-compose.yml
 	$(COMPOSE) config -q && echo "  docker-compose.yml is valid"
 
-.PHONY: help up tools down clean logs topics tail-raw counts reset dlq-replay preflight mem ports targets psql db-reset flink-run flink-jobs f1 f2 config
+.PHONY: help up tools comparison comparison-drop down clean logs topics tail-raw counts reset dlq-replay preflight mem ports targets psql db-reset flink-run flink-jobs f1 f2 config

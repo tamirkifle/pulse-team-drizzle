@@ -21,6 +21,7 @@ See the correctness model in [ADR-0002](../../docs/decisions/adr/0002-correctnes
 | `job/quality.py` | PRC-03 rule for one key: late, duplicate, gap. Pure Python, unit-tested in `tests/unit/test_quality.py` |
 | `tools/late_check.py` | PRC-03-late: injects `late` through the emulator API and checks each held event in the database ([benchmarks](../../docs/benchmarks.md)) |
 | `tools/produce_example.py` | Sends the contract example to `valid-events`, until the validator (ING-04) produces real ones |
+| `comparison/spark_job.py`, `comparison/spark_tables.sql` | REL-05: the comparison slice on Spark. It stores `valid-events` in `telemetry_spark`, and `telemetry_spark_1m` computes the minute, as Flink and `telemetry_1m` do. Runs in the `spark` service: `make comparison` |
 | `plan-b-readiness/` | PRC-09: the ADR-0002 late and gap rules on Spark and on PyFlink, for the Plan B decision. Results in its README |
 
 ## PRC-01: run the spike
