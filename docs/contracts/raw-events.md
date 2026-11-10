@@ -1,6 +1,6 @@
 # Contract: raw-events
 
-**Version:** v1.2 · 2026-11-02: the run is also checked after every reconnect, `cause = reconnect_check` (ING-03, [L-ledger-gaps](../decisions/log.md)). v1.1 · 2026-11-01: the connector finds runs in the stream and mints `run_id` (ING-09, [L-runs-detected](../decisions/log.md)). v1 settled by Chih-Liang Wang (2026-10-20), reviewed by Processing in X-02 (#38)
+**Version:** v1.3 · 2026-11-07: the headers of a replayed line (ING-06, [L-replay](../decisions/log.md)). v1.2 · 2026-11-02: the run is also checked after every reconnect, `cause = reconnect_check` (ING-03, [L-ledger-gaps](../decisions/log.md)). v1.1 · 2026-11-01: the connector finds runs in the stream and mints `run_id` (ING-09, [L-runs-detected](../decisions/log.md)). v1 settled by Chih-Liang Wang (2026-10-20), reviewed by Processing in X-02 (#38)
 **Producer:** Ingestion (connector; DLQ replay is a second producer) · **Consumer:** Ingestion (validator)
 **Decided by:** [ADR-0001](../decisions/adr/0001-ingest-boundary.md), [ADR-0005](../decisions/adr/0005-event-log.md), [L-keys](../decisions/log.md) (Draft)
 
@@ -52,6 +52,21 @@ needed. Revisit only if a non-Python producer ever writes to `raw-events`.
 | `flags` | string | — | yes | Comma-separated: `key_fallback`, `oversize`, `cut_at_disconnect` |
 
 Header values are UTF-8 strings. Integers are written as decimal text.
+
+### Replays
+
+`pulsectl dlq replay` is the second producer ([dlq-events](dlq-events.md#replay)). The
+value is the line's original bytes, and the key is the same byte scan. The headers:
+
+| Header | On a replayed line |
+|---|---|
+| `source_id`, `run_id` | The original line's. The event stays in its run, so its `seq` is matched there. |
+| `connection_id` | One per replay run: `replay-YYYYMMDD-HHMM-<6 hex>` (UTC), for example `replay-20261107-1922-a7f3c2` |
+| `line_no` | Position in that replay run, from 1 |
+| `ingested_at` | The original line's: when the connector first framed it. The replay time is `replayed_at` and `validated_at`. |
+| `origin` | `dlq_replay` |
+| `replay_of` | The `dlq_id` being replayed |
+| `flags` | The original line's: they describe the bytes |
 
 ## Examples
 

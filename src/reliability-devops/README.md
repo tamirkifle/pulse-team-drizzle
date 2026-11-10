@@ -10,6 +10,7 @@ tests, the runbook, profiling support, and demo reliability.
 | `../../docker-compose.yml` | The whole stack, one command |
 | `../../infra/kafka/create-topics.sh` | The four topics |
 | `../tools/` | Operator and test harnesses |
+| `drills/` | `make f1` and `make f2`: the F1 and F2 failure drills, timed (REL-04) |
 | `../../docs/runbook.md` | Rules for a measured run |
 
 See `docs/runbook.md` before any measured run. Three of its four rules come from
