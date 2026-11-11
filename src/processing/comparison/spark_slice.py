@@ -118,7 +118,7 @@ def write_batch(batch, _batch_id):
 
 create_tables()
 
-spark = (SparkSession.builder.appName("pulse-comparison-1m")
+spark = (SparkSession.builder.appName("spark-slice")
          .config("spark.sql.shuffle.partitions", "2")
          .config("spark.sql.session.timeZone", "UTC")
          .getOrCreate())

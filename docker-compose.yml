@@ -542,7 +542,7 @@ services:
     image: pulse-spark:3.5.3
     container_name: pulse-spark
     command: ["/opt/spark/bin/spark-submit", "--master", "local[2]", "--driver-memory", "1500m",
-              "/opt/pulse/processing/comparison/spark_job.py"]
+              "/opt/pulse/processing/comparison/spark_slice.py"]
     depends_on:
       kafka:       { condition: service_healthy }
       timescaledb: { condition: service_healthy }
@@ -566,7 +566,7 @@ services:
     restart: unless-stopped
     healthcheck:
       # Healthy once the streaming query has started and the UI lists the app.
-      test: ["CMD-SHELL", "curl -fsS http://localhost:4040/api/v1/applications | grep -q pulse-comparison"]
+      test: ["CMD-SHELL", "curl -fsS http://localhost:4040/api/v1/applications | grep -q spark-slice"]
       interval: 10s
       timeout: 5s
       retries: 12

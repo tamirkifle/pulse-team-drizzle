@@ -123,7 +123,7 @@ Flink keeps checkpoints in the `flink-checkpoints` volume (`/opt/flink/checkpoin
 shared by the JobManager and the TaskManager, so a killed TaskManager (F2) can restore.
 
 **Spark (comparison only).** The `spark` service runs one job,
-`src/processing/comparison/spark_job.py`, and splits the work as the pipeline does
+`src/processing/comparison/spark_slice.py`, and splits the work as the pipeline does
 ([L-comparison-late](../decisions/log.md)): it upserts each `valid-events` event into
 `telemetry_spark` with Flink's key and upsert, and `telemetry_spark_1m`, defined like
 `telemetry_1m`, computes the minute. So duplicates land on one row, and no event is

@@ -1,5 +1,5 @@
 -- REL-05 / PRC-06: the Spark side of the engine comparison, stored as the pipeline
--- stores Flink's output (proposal on #20). spark_job.py runs this file on start, so
+-- stores Flink's output (proposal on #20). spark_slice.py runs this file on start, so
 -- it is safe to run again. It is not part of the init SQL or the database contract:
 -- the pipeline's tables are not touched, and `make comparison-drop` removes these.
 --

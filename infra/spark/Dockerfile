@@ -27,7 +27,7 @@ ADD --chown=spark:spark \
   https://repo1.maven.org/maven2/org/apache/commons/commons-pool2/2.11.1/commons-pool2-2.11.1.jar \
   /opt/spark/jars/
 
-# The slice stores each event in TimescaleDB, as Flink does (spark_job.py). Spark's
+# The slice stores each event in TimescaleDB, as Flink does (spark_slice.py). Spark's
 # own JDBC writer cannot upsert, so the job writes with psycopg, the driver and
 # version the Python services use (src/ingestion/requirements.txt).
 USER root
