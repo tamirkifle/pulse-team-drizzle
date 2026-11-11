@@ -25,7 +25,7 @@ Runs in the `spark` service (`make comparison`). Settings come from the environm
   KAFKA_BOOTSTRAP           kafka:9092
   IN_TOPIC                  valid-events
   STARTING_OFFSETS          earliest  (both engines read the same offsets, test plan)
-  MAX_OFFSETS_PER_TRIGGER   unset     (set it for a throughput run, as the spike did)
+  MAX_OFFSETS_PER_TRIGGER   10000 from compose (events per micro-batch; unset: no cap)
   CHECKPOINT_DIR            /tmp/ckpt-comparison
   DB_HOST / DB_PORT / DB_NAME / DB_USER / POSTGRES_PASSWORD   timescaledb / 5432 / pulse / pulse / pulse
 """

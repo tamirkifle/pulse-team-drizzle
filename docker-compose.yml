@@ -551,6 +551,9 @@ services:
       KAFKA_BOOTSTRAP: kafka:9092
       IN_TOPIC: valid-events
       STARTING_OFFSETS: earliest
+      # At most this many events per micro-batch. Without a cap the first batch is the
+      # whole topic, and one of millions of events never finishes in 2 GB.
+      MAX_OFFSETS_PER_TRIGGER: ${MAX_OFFSETS_PER_TRIGGER:-10000}
       DB_HOST: timescaledb
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pulse}
     volumes:

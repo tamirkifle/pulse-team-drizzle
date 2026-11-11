@@ -131,7 +131,9 @@ dropped, however late: Spark has no windows, no watermark and no state that grow
 The job creates both from `comparison/spark_tables.sql` on start; they are not in the
 init SQL or the [database contract](../contracts/database.md), and
 `make comparison-drop` removes them. A fresh run reads from the earliest offsets
-(`STARTING_OFFSETS`), so it sees the same input Flink does. Its checkpoint is inside
+(`STARTING_OFFSETS`), so it sees the same input Flink does, at most 10,000 events
+per micro-batch (`MAX_OFFSETS_PER_TRIGGER`): with no cap the first batch is the whole
+topic, and one of millions of events never finishes in 2 GB. Its checkpoint is inside
 the container: a restart resumes, and `docker compose rm -sf spark` plus
 `make comparison-drop` give the next run a fresh start. Before comparing the two
 aggregates, refresh both over the run (`CALL refresh_continuous_aggregate(...)`): a

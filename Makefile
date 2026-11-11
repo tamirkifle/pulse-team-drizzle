@@ -26,11 +26,11 @@ comparison-drop: ## drop Spark's comparison tables (stop Spark first; it recreat
 	$(COMPOSE) exec -T timescaledb psql -U pulse -d pulse -c \
 	  "DROP MATERIALIZED VIEW IF EXISTS telemetry_spark_1m; DROP TABLE IF EXISTS telemetry_spark;"
 
-down:            ## stop everything, keep volumes
-	$(COMPOSE) down
+down:            ## stop everything, Spark included, keep volumes
+	$(COMPOSE) --profile comparison down
 
-clean:           ## stop everything and delete ALL volumes, Kafka's data included
-	$(COMPOSE) down -v
+clean:           ## stop everything, Spark included, and delete ALL volumes, Kafka's data included
+	$(COMPOSE) --profile comparison down -v
 
 logs:            ## follow all logs
 	$(COMPOSE) logs -f
