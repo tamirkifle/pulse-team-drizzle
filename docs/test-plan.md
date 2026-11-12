@@ -78,12 +78,17 @@ Agreed on Oct 15 ([L-failures](decisions/log.md)).
 | **What** | 50 corrupt events (mixed) plus a 15 s schema change | The Flink TaskManager is killed mid-run |
 | **Detected by** | The DLQ count and reason panels | Consumer lag rises, and the live view goes stale on the health view |
 | **Impact** | Bad events are kept out of the live view, and the stream keeps flowing | The live view stops updating until Flink is back. Events keep landing in Kafka, so nothing is lost. |
-| **Recovery** | Bad events go to the DLQ. Renamed-field events are replayed after the rename is added to the validator's alias map ([ADR-0009](decisions/adr/0009-dlq-replay-path.md)). Corrupt events stay in the DLQ for inspection. | Flink restarts from its last checkpoint: no loss, and no duplicates stored |
+| **Recovery** | Bad events go to the DLQ. Renamed-field events are replayed after the rename is added to the validator's alias map ([ADR-0009](decisions/adr/0009-dlq-replay-path.md); steps in the [runbook](runbook.md#failure-drills-f1-and-f2)). Corrupt events stay in the DLQ for inspection. | Flink restarts from its last checkpoint: no loss, and no duplicates stored |
 | **Target** | Detected in ≤ 2 min; recovery steps documented and timed over 3 runs | Detected in ≤ 2 min; recovery steps documented and timed over 3 runs |
 | **Pass** | 100 % of the injected invalid events we received are in the DLQ; replayed events are stored; 0 unexplained loss | 0 unexplained loss and 0 duplicates stored, checked by reconciliation |
 
 F1 recovery time runs from the first `dlq_at` of the burst to the `stored_at` of the
 last recovered row.
+
+`make f1` and `make f2` run both scenarios 3 times and record the times
+([drills](../src/reliability-devops/drills/README.md), REL-04). The results are rows
+`REL-04-F1` and `REL-04-F2` in [benchmarks](benchmarks.md#tests), and the recovery
+steps are in the [runbook](runbook.md#failure-drills-f1-and-f2).
 
 ## Engine comparison
 
@@ -145,7 +150,7 @@ checks the `gap` record against `raw-events`: the missing seqs must be exactly i
 | T2.5 Late across a profile change | Inject `late`, then `POST /profile` within 5 s | Old-run late events land in the old run |
 | T2.6 Reset with late pending | Inject `late` with count 10, then `POST /reset` within 1 s | Held events become O7, not unexplained |
 | T2.7 Connection gap plus anomaly | Disconnect for 5 s during a `corrupt` inject | Overlapping seqs become O5, and the anomaly is reported as "not seen" |
-| T2.8 DLQ replay (F1) | Inject `corrupt` count 50 plus `schema-change`, add the rename to the alias map, run `pulsectl dlq replay` | Every renamed row becomes O8; malformed lines stay O3 (a new DLQ record each, linked by `replay_of`); a second replay re-sends nothing |
+| T2.8 DLQ replay (F1) | Inject `corrupt` count 50 plus `schema-change`, add the rename (`hr_bpm` → `heart_rate_bpm`, `spo2` → `spo2_pct`) to `src/ingestion/validator/aliases.json`, which ships empty, and wait until the validator container sees it; run `pulsectl dlq replay --run <run>` (`make dlq-replay`). Automated: `pytest tests/smoke/test_dlq_replay.py -m smoke` (ING-06); until reconciliation is built it checks O8 by its definition, a `telemetry` row with `origin = dlq_replay` | Every renamed row becomes O8; malformed lines stay O3 (a new DLQ record each, linked by `replay_of`); a second replay re-sends nothing |
 | T2.9 History under late events | `psql -U pulse -d pulse -f src/storage-serving/timescaledb/checks/late_history.sql` (rows inserted straight into `telemetry`, no emulator): events 5 s and 15 s late, a DLQ replay into a minute 10 min ago, and one 2 days ago | The 5 s and 15 s events are in their minute at once; the 10-min replay is in its minute after one run of the refresh policy; the 2-day replay is not, until a manual refresh over its range; every minute matches `telemetry`. Exit code 0 |
 
 The existing unit and contract tests (`tests/`) run in CI. CI produces no
