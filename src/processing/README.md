@@ -82,8 +82,8 @@ job keeps running.
 The job checkpoints every 10 s (at-least-once; `CHECKPOINT_MS` changes it), and the
 source commits its offsets to the `prc-01-print` group on each checkpoint. A fresh
 submit resumes from those offsets, so it does not print the topic again; the first
-submit, with no offsets yet, starts at the earliest one. Restoring state from a
-checkpoint after a TaskManager kill is PRC-04.
+submit, with no offsets yet, starts at the earliest one. Restoring from a
+checkpoint after a TaskManager kill is in [PRC-04](#prc-04-checkpointing-and-f2-recovery).
 
 The Flink UI may show one or two failed checkpoints right after a submit ("triggering
 task ... is not being executed"). That is the task still starting its Python worker
@@ -200,3 +200,44 @@ python src/processing/tools/late_check.py --run-id warmup --delay-s 5 --expect o
 `--run-id` is the run the connector stamps on events: the id that
 `make run-start PROFILE=soak-200` prints, or `warmup` before the first run. Start each
 measured run with `make run-start`, so each gets its own `run_id`.
+
+## PRC-04: checkpointing and F2 recovery
+
+F2 ([test plan](../../docs/test-plan.md#failure-scenarios)) kills the Flink TaskManager
+mid-run. The thin-slice job comes back from its last checkpoint with no loss and no
+duplicates stored.
+
+**What a checkpoint holds.** Every 10 s (`CHECKPOINT_MS`, at-least-once) Flink saves, as
+one consistent snapshot:
+
+- the Kafka offsets the job has read up to;
+- each key's `quality.py` state (its max `ts`, the seqs it stored, its pending gaps);
+- nothing in the JDBC sinks: they flush their batch before the checkpoint completes,
+  so every row up to the snapshot is already in TimescaleDB.
+
+Checkpoints go to `state.checkpoints.dir` on the `flink-checkpoints` volume
+(`docker-compose.yml`), which the JobManager and TaskManager share.
+
+**What happens on a kill.** The job loses its TaskManager and goes to `RESTARTING`. Once a
+TaskManager registers again, Flink (with its default restart strategy, since none is set)
+restores the last checkpoint and re-reads Kafka from the saved offsets. So:
+
+- **No loss:** events after the checkpoint are still in Kafka and are read again.
+- **No duplicates:** the events between the checkpoint and the kill are written a second
+  time. `telemetry` and `device_state` upsert them onto the same rows, and the restored
+  state was taken before they were seen, so they are not counted as duplicates either.
+  Their `quality_events` rows have the same key and are skipped.
+
+**Recover:** `docker compose start flink-taskmanager`. Docker does not restart a killed
+container by itself. Don't run `make flink-run` while the job is `RESTARTING`: that starts
+a second copy. The steps and timings are in the
+[runbook](../../docs/runbook.md#failure-drills-f1-and-f2).
+
+**Check it:** `make f2` runs the drill 3 times on `soak-200` and checks that no seq is
+missing and none is stored twice for any device (REL-04, results in
+[benchmarks](../../docs/benchmarks.md) row `REL-04-F2`). `make f2 RUNS=1 PROFILE=normal-10`
+is a quick single run.
+
+Out of scope for F2: a JobManager restart, or a cancel and resubmit. Neither restores
+the checkpoint. A resubmit resumes from the committed Kafka offsets with empty
+`quality.py` state.
