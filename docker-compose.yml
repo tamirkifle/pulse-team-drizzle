@@ -4,6 +4,7 @@
 #                                             validator, ingest-sink, flink, timescaledb,
 #                                             prometheus, grafana
 #   docker compose --profile tools up -d      core + the operator console
+#   docker compose --profile comparison up -d spark   + Spark, engine comparison only
 #   docker compose down -v                    stop and remove volumes
 #
 # Every published port binds to 127.0.0.1, so the stack is not reachable from the
@@ -520,3 +521,53 @@ services:
     networks: [pulse]
     mem_limit: 256m
     restart: unless-stopped
+
+  # ------------------------------------------------------------- comparison
+  # Spark for the engine comparison only (ADR-0006, L-comparison): it stores each
+  # valid-events event in telemetry_spark, and telemetry_spark_1m computes the
+  # minute, as Flink and telemetry_1m do. It is not a second pipeline. Off by
+  # default, so the core stack stays small (ADR-0008).
+  #   make comparison
+  # Same caps as the PRC-06 spike: 2 cores (local[2], like Flink's 2 slots) and a
+  # 1.5 GB driver inside a 2 GB container. Depends on `topics`, so valid-events
+  # exists with its 3 partitions before Spark subscribes.
+  # The checkpoint is inside the container: a restart resumes from it, and
+  # `docker compose rm -sf spark` plus `make comparison-drop` give the next run a
+  # fresh start.
+  spark:
+    profiles: ["comparison"]
+    build:
+      context: ./infra/spark
+      dockerfile: Dockerfile
+    image: pulse-spark:3.5.3
+    container_name: pulse-spark
+    command: ["/opt/spark/bin/spark-submit", "--master", "local[2]", "--driver-memory", "1500m",
+              "/opt/pulse/processing/comparison/spark_slice.py"]
+    depends_on:
+      kafka:       { condition: service_healthy }
+      timescaledb: { condition: service_healthy }
+      topics:      { condition: service_completed_successfully }
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      IN_TOPIC: valid-events
+      STARTING_OFFSETS: earliest
+      # At most this many events per micro-batch. Without a cap the first batch is the
+      # whole topic, and one of millions of events never finishes in 2 GB.
+      MAX_OFFSETS_PER_TRIGGER: ${MAX_OFFSETS_PER_TRIGGER:-10000}
+      DB_HOST: timescaledb
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pulse}
+    volumes:
+      - ./src/processing:/opt/pulse/processing:ro
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${SPARK_UI_PORT:-4040}:4040"
+    networks: [pulse]
+    mem_limit: 2g
+    cpus: 2.0
+    restart: unless-stopped
+    healthcheck:
+      # Healthy once the streaming query has started and the UI lists the app.
+      test: ["CMD-SHELL", "curl -fsS http://localhost:4040/api/v1/applications | grep -q spark-slice"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
