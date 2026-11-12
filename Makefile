@@ -8,7 +8,7 @@ COMPOSE := docker compose
 export BUILDX_NO_DEFAULT_ATTESTATIONS := 1
 
 help:            ## show this help
-	@grep -hE '^[a-z-]+:.*?##' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n",$$1,$$2}'
+	@grep -hE '^[a-z0-9-]+:.*?##' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n",$$1,$$2}'
 
 up:              ## start the core stack and submit the thin-slice Flink job (once; FLINK_JOB= to skip)
 	$(COMPOSE) up -d --build
@@ -18,11 +18,19 @@ tools:           ## start the core stack plus the operator console
 	$(COMPOSE) --profile tools up -d --build
 	@echo "  console  http://localhost:$${CONSOLE_PORT:-8080}"
 
-down:            ## stop everything, keep volumes
-	$(COMPOSE) down
+comparison:      ## start Spark for the engine comparison (reads valid-events; run the core stack too)
+	$(COMPOSE) --profile comparison up -d --build spark
+	@echo "  spark ui http://localhost:$${SPARK_UI_PORT:-4040}  (writes telemetry_spark, telemetry_spark_1m)"
 
-clean:           ## stop everything and delete ALL volumes, Kafka's data included
-	$(COMPOSE) down -v
+comparison-drop: ## drop Spark's comparison tables (stop Spark first; it recreates them on start)
+	$(COMPOSE) exec -T timescaledb psql -U pulse -d pulse -c \
+	  "DROP MATERIALIZED VIEW IF EXISTS telemetry_spark_1m; DROP TABLE IF EXISTS telemetry_spark;"
+
+down:            ## stop everything, Spark included, keep volumes
+	$(COMPOSE) --profile comparison down
+
+clean:           ## stop everything, Spark included, and delete ALL volumes, Kafka's data included
+	$(COMPOSE) --profile comparison down -v
 
 logs:            ## follow all logs
 	$(COMPOSE) logs -f
@@ -47,10 +55,14 @@ run-start:       ## start a run: make run-start PROFILE=soak-200 (prints the new
 	@test -n "$(PROFILE)" || { echo "  usage: make run-start PROFILE=<emulator preset>"; exit 1; }
 	$(COMPOSE) run --rm pulsectl run start --profile $(PROFILE)
 
+dlq-replay:      ## replay DLQ rows (ADR-0009): make dlq-replay ARGS="--run <run_id> --reason missing_field"
+	@test -n "$(ARGS)" || { echo "  usage: make dlq-replay ARGS=\"--run <run_id> [--reason CODE] [--since TS] [--until TS] [--retry] [--dry-run]\""; exit 1; }
+	$(COMPOSE) run --rm pulsectl dlq replay $(ARGS)
+
 preflight:       ## RULE 3 - confirm no stale process is holding our ports
 	@for p in $${EMULATOR_DATA_PORT:-9000} $${EMULATOR_CONTROL_PORT:-9001} $${KAFKA_PORT:-29092} \
 	         $${CONSOLE_PORT:-8080} $${FLINK_UI_PORT:-8082} $${TIMESCALEDB_PORT:-5432} \
-	         $${PROMETHEUS_PORT:-9090} $${GRAFANA_PORT:-3000}; do \
+	         $${PROMETHEUS_PORT:-9090} $${GRAFANA_PORT:-3000} $${SPARK_UI_PORT:-4040}; do \
 	  if lsof -nP -iTCP:$$p -sTCP:LISTEN >/dev/null 2>&1; then \
 	    echo "  port $$p IS IN USE:"; lsof -nP -iTCP:$$p -sTCP:LISTEN | tail -n +2 | sed 's/^/    /'; \
 	  else echo "  port $$p free"; fi; done
@@ -67,6 +79,7 @@ ports:           ## where everything is
 	@echo "  timescaledb       tcp  localhost:$${TIMESCALEDB_PORT:-5432}           (in-network: timescaledb:5432, db/user pulse)"
 	@echo "  prometheus        http://localhost:$${PROMETHEUS_PORT:-9090}      (in-network: prometheus:9090)"
 	@echo "  grafana           http://localhost:$${GRAFANA_PORT:-3000}      (in-network: grafana:3000, admin/admin)"
+	@echo "  spark ui          http://localhost:$${SPARK_UI_PORT:-4040}      (comparison profile only: make comparison)"
 
 targets:         ## which Prometheus scrape targets are up (REL-03)
 	@curl -fsS localhost:$${PROMETHEUS_PORT:-9090}/api/v1/targets | python3 -c 'import json,sys; [print("  %-6s %-15s %s" % (t["health"], t["labels"]["job"], t["scrapeUrl"])) for t in json.load(sys.stdin)["data"]["activeTargets"]]'
@@ -88,7 +101,13 @@ flink-run:       ## submit a PyFlink job from src/processing/: make flink-run JO
 flink-jobs:      ## list the jobs on the Flink cluster
 	$(COMPOSE) run --rm flink-client list -m flink-jobmanager:8081
 
+f1:              ## REL-04: F1 bad-data burst, timed (RUNS=3, PROFILE=soak-200)
+	python3 src/reliability-devops/drills/drill.py f1 --runs $(or $(RUNS),3) --profile $(or $(PROFILE),soak-200)
+
+f2:              ## REL-04: F2 Flink TaskManager killed, timed (RUNS=3, PROFILE=soak-200)
+	python3 src/reliability-devops/drills/drill.py f2 --runs $(or $(RUNS),3) --profile $(or $(PROFILE),soak-200)
+
 config:          ## validate docker-compose.yml
 	$(COMPOSE) config -q && echo "  docker-compose.yml is valid"
 
-.PHONY: help up tools down clean logs topics tail-raw counts reset preflight mem ports targets psql db-reset flink-run flink-jobs config
+.PHONY: help up tools comparison comparison-drop down clean logs topics tail-raw counts reset dlq-replay preflight mem ports targets psql db-reset flink-run flink-jobs f1 f2 config

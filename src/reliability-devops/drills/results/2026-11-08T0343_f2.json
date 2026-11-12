@@ -1,0 +1,109 @@
+{
+  "scenario": "f2",
+  "profile": "soak-200",
+  "started": "2026-11-08T03:43:54+00:00",
+  "host": "Tamirs-MacBook-Pro-3.local",
+  "target_detect_s": 120,
+  "runs_requested": 3,
+  "runs": [
+    {
+      "run_id": "r-20261108-0344-7534a9",
+      "killed_at": 1794109473.758,
+      "lag_before": 653.0,
+      "lag_threshold": 3433,
+      "stale_detect_s": 5.1,
+      "flink_noticed_s": 38.8,
+      "lag_detect_s": 41.9,
+      "detect_s": 41.9,
+      "recovery_s": 32.4,
+      "outage_s": 74.2,
+      "lag_recovered_s": 40.6,
+      "missing": 0,
+      "duplicates": 0,
+      "duplicate_quality_rows": 0,
+      "checked_devices": 200,
+      "pass": true
+    },
+    {
+      "run_id": "r-20261108-0346-e3d571",
+      "killed_at": 1794109611.165,
+      "lag_before": 465.0,
+      "lag_threshold": 3429,
+      "stale_detect_s": 5.2,
+      "flink_noticed_s": 40.0,
+      "lag_detect_s": 49.2,
+      "detect_s": 49.2,
+      "recovery_s": 64.1,
+      "outage_s": 113.3,
+      "lag_recovered_s": 66.5,
+      "missing": 0,
+      "duplicates": 0,
+      "duplicate_quality_rows": 0,
+      "checked_devices": 200,
+      "pass": true
+    },
+    {
+      "run_id": "r-20261108-0349-710fd5",
+      "killed_at": 1794109781.911,
+      "lag_before": 428.0,
+      "lag_threshold": 3426,
+      "stale_detect_s": 5.1,
+      "flink_noticed_s": 47.0,
+      "lag_detect_s": 49.0,
+      "detect_s": 49.0,
+      "recovery_s": 80.7,
+      "outage_s": 129.7,
+      "lag_recovered_s": 89.1,
+      "missing": 0,
+      "duplicates": 0,
+      "duplicate_quality_rows": 0,
+      "checked_devices": 200,
+      "pass": true
+    }
+  ],
+  "summary": {
+    "stale_detect_s": {
+      "min": 5.1,
+      "median": 5.1,
+      "max": 5.2,
+      "n": 3
+    },
+    "lag_detect_s": {
+      "min": 41.9,
+      "median": 49.0,
+      "max": 49.2,
+      "n": 3
+    },
+    "detect_s": {
+      "min": 41.9,
+      "median": 49.0,
+      "max": 49.2,
+      "n": 3
+    },
+    "flink_noticed_s": {
+      "min": 38.8,
+      "median": 40.0,
+      "max": 47.0,
+      "n": 3
+    },
+    "recovery_s": {
+      "min": 32.4,
+      "median": 64.1,
+      "max": 80.7,
+      "n": 3
+    },
+    "outage_s": {
+      "min": 74.2,
+      "median": 113.3,
+      "max": 129.7,
+      "n": 3
+    },
+    "lag_recovered_s": {
+      "min": 40.6,
+      "median": 66.5,
+      "max": 89.1,
+      "n": 3
+    }
+  },
+  "all_pass": true
+}

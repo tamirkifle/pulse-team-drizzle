@@ -184,7 +184,7 @@
       "id": 3,
       "type": "stat",
       "title": "End-to-end delay (p95)",
-      "description": "p95 of stored_at - ts over the last minute, against the 5 s target (add up to 1 s for the live view refresh).",
+      "description": "p95 of stored_at - ts over the last minute, against the 5 s target (add up to 1 s for the live view refresh). DLQ replays are left out: their delay is the time they sat in the DLQ.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "timescaledb"
@@ -205,7 +205,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "SELECT percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM stored_at - ts)) AS \"p95\" FROM telemetry WHERE stored_at > now() - interval '1 minute'"
+          "rawSql": "SELECT percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM stored_at - ts)) AS \"p95\" FROM telemetry WHERE stored_at > now() - interval '1 minute' AND origin <> 'dlq_replay'"
         }
       ],
       "fieldConfig": {
@@ -345,7 +345,7 @@
         "w": 8,
         "h": 8
       },
-      "description": "Invalid events set aside in the DLQ for the selected run, by reason. F1 turns this red.",
+      "description": "Invalid events set aside in the DLQ for the selected run, by reason. F1 turns this red. A replay that fails again is not counted twice (replay_of is null).",
       "targets": [
         {
           "refId": "A",
@@ -356,7 +356,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "SELECT reason_code AS \"Reason\", count(*) AS \"Events\" FROM dlq_events WHERE run_id = '$run' GROUP BY reason_code UNION ALL SELECT 'none', 0 WHERE EXISTS (SELECT 1 FROM ingest_ledger WHERE run_id = '$run') AND NOT EXISTS (SELECT 1 FROM dlq_events WHERE run_id = '$run') UNION ALL SELECT 'no data', NULL WHERE NOT EXISTS (SELECT 1 FROM ingest_ledger WHERE run_id = '$run') ORDER BY 2 DESC NULLS LAST"
+          "rawSql": "SELECT reason_code AS \"Reason\", count(*) AS \"Events\" FROM dlq_events WHERE run_id = '$run' AND replay_of IS NULL GROUP BY reason_code UNION ALL SELECT 'none', 0 WHERE EXISTS (SELECT 1 FROM ingest_ledger WHERE run_id = '$run') AND NOT EXISTS (SELECT 1 FROM dlq_events WHERE run_id = '$run') UNION ALL SELECT 'no data', NULL WHERE NOT EXISTS (SELECT 1 FROM ingest_ledger WHERE run_id = '$run') ORDER BY 2 DESC NULLS LAST"
         }
       ],
       "fieldConfig": {
@@ -574,7 +574,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "transparent",
                 "value": null
               },
               {
@@ -593,7 +593,7 @@
             "showPoints": "never",
             "spanNulls": false,
             "thresholdsStyle": {
-              "mode": "line"
+              "mode": "line+area"
             }
           }
         },
@@ -615,10 +615,10 @@
       "id": 9,
       "type": "timeseries",
       "title": "Delay by stage (p95)",
-      "description": "p95 delay of the ingest and validate stages (pulse_stage_delay_seconds).",
+      "description": "p95 delay of each stage. ingest and validate come from Prometheus (pulse_stage_delay_seconds). store is stored_at - validated_at from telemetry in SQL (metrics contract): it covers several phases, the wait in valid-events, the Flink job's steps and the database write. DLQ replays are left out.",
       "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
+        "type": "datasource",
+        "uid": "-- Mixed --"
       },
       "gridPos": {
         "x": 12,
@@ -638,6 +638,17 @@
           "legendFormat": "{{stage}}",
           "range": true,
           "instant": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "timescaledb"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT time_bucket('30 seconds', stored_at) AS time,\n       percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM stored_at - validated_at)) AS store\nFROM telemetry\nWHERE $__timeFilter(stored_at) AND ts > $__timeFrom()::timestamptz - interval '10 minutes'\n  AND origin <> 'dlq_replay'\nGROUP BY 1 ORDER BY 1"
         }
       ],
       "fieldConfig": {

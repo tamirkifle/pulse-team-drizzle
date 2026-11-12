@@ -36,7 +36,7 @@ travels as Kafka headers.
 | `connection_id` | `c-<instance>-0001`, incremented per TCP connection, prefixed with the connector instance so it stays unique across restarts |
 | `line_no` | position in its connection, from 1 |
 | `ingested_at` | UTC with milliseconds, set when the line was framed |
-| `origin` | `live` (ING-06's replay producer sets `dlq_replay`) |
+| `origin` | `live` (`pulsectl dlq replay` sets `dlq_replay`, see [DLQ replay](#dlq-replay-ing-06)) |
 | `flags` | `key_fallback`, `oversize` or `cut_at_disconnect`, comma-separated |
 
 `replay_of` and an empty `flags` are omitted rather than sent empty, so consumers
@@ -89,10 +89,6 @@ built at import, so `prometheus_client` is in `tests/requirements.txt`.
 `./demo.sh` walks a reviewer through what this produces, asserting one contract
 clause per segment. [`DEMO.md`](DEMO.md) has the expected output and the talking
 points.
-
-## Not here yet
-
-`ING-06` DLQ replay.
 
 ## Runs (ING-09)
 
@@ -149,3 +145,36 @@ record are in [ingest-ledger.md#gaps](../../docs/contracts/ingest-ledger.md#gaps
 - **Check it:** `python -m pytest tests/smoke/test_watchdog.py -m smoke` with the stack up
   (T1.7 and T1.4, about 1.5 min). `WATCHDOG_T13=1` adds T1.3, a real eviction (about
   2 min on macOS, 4 on Linux).
+
+## DLQ replay (ING-06)
+
+F1 recovery ([ADR-0009](../../docs/decisions/adr/0009-dlq-replay-path.md)): fix the rule,
+then re-publish the rejected lines to `raw-events`, where they go through the validator
+again. The rules are in [dlq-events.md#replay](../../docs/contracts/dlq-events.md#replay).
+
+1. **Fix the rule.** For a renamed field, add it to `validator/aliases.json` and raise
+   `version`, for example
+   `{"version": 1, "aliases": {"hr_bpm": "heart_rate_bpm", "spo2": "spo2_pct"}}`.
+   The validator re-reads the file on the next replayed line, so there is no restart.
+   Never edit `emulator/schema.json`. A script that edits the file and replays at once
+   must first wait until the container sees the edit
+   (`docker compose exec -T validator cat /app/validator-conf/aliases.json`): the bind
+   mount takes from tens of milliseconds to a fraction of a second. A line replayed
+   before that fails again, and `--retry` sends it once the map is in.
+2. **Replay:** `make dlq-replay ARGS="--run <run_id> --reason missing_field"`
+   (`pulsectl dlq replay`). Select by `--run`, `--reason`, `--since`/`--until`
+   (on `ingested_at`), or several. `--dry-run` counts by reason and sends nothing.
+3. **See it:** recovered events are in `telemetry` with `origin = 'dlq_replay'`. A line
+   that fails again is a new `dlq_events` row whose `replay_of` is the row replayed.
+
+- **Twice is safe.** A replayed row gets `replayed_at`, so it is not sent again. A line
+  that fails again comes back as a new row (a failed replay: `origin = dlq_replay`,
+  empty `replayed_at`), and replay leaves those out, so a second replay sends nothing.
+  `--retry` includes them, after a second rule fix.
+- **`replayed_at` is set after Kafka acknowledges the line.** A crash in between
+  sends the row again next time, which the upsert makes harmless. A failed delivery
+  leaves its rows unmarked and exits 1: run it again.
+- **Exit codes:** 0 done (also with nothing to send), 1 a delivery failed, 2 bad usage
+  or Kafka or Postgres not reachable.
+- **Check it:** `python -m pytest tests/smoke/test_dlq_replay.py -m smoke -s` with the
+  stack up (T2.8). It writes the rename into `aliases.json` and restores it afterwards.
