@@ -11,6 +11,7 @@ tests, the runbook, profiling support, and demo reliability.
 | `../../infra/kafka/create-topics.sh` | The four topics |
 | `../tools/` | Operator and test harnesses |
 | `drills/` | `make f1` and `make f2`: the F1 and F2 failure drills, timed (REL-04) |
+| `../tools/bench/` | `make bench`: the unified bench, with the machine block every result carries (REL-06) |
 | `../../docs/runbook.md` | Rules for a measured run |
 
 See `docs/runbook.md` before any measured run. Three of its four rules come from

@@ -55,12 +55,14 @@ The ones this runbook relies on are rows T40 (emulator rate and footprint, Docke
 ## Measured stack footprint
 
 The core stack (Kafka, emulator, connector) idles at 461 MB with `make mem` ([T41](benchmarks.md#tests)).
+The whole core pipeline, Flink, TimescaleDB, Prometheus and Grafana included, uses at
+most 2.6 GB at `soak-200` on the demo laptop ([REL-06-soak](benchmarks.md#tests)),
+under the 3.5 GB target. The TaskManager and TimescaleDB come closest to their own
+limits.
 
-So the **core** stack is comfortable even on an 8 GB laptop. The open question is
-what Flink (JobManager + TaskManager), TimescaleDB, Prometheus and Grafana add on
-top. Measure before assuming, and keep the `demo` profile a subset: R4's fallback
-is a second laptop running the same stack, so the demo must fit the smallest
-machine on the team, not the largest.
+Keep the demo the core pipeline only: R4's fallback is a second laptop running the
+same stack, so the demo must fit the smallest machine on the team, not the largest.
+Measure it there with `make bench ARGS="mem"` (the [dry run](#demo-dry-run-rel-08)).
 
 ## A seq gap is not data loss
 
@@ -126,3 +128,23 @@ job restores its last checkpoint and reads the backlog from Kafka. The live view
 fresh again 30–80 s after the command, at `soak-200`. Nothing is lost,
 and the upserts absorb what is read twice. Do not run `make flink-run` while the job
 is `RESTARTING`: that starts a second copy of the job.
+
+## Demo dry run (REL-08)
+
+The Dec 4 dry run passes on the second laptop when every step below holds
+([R4](risk-register.md): a second laptop with the same setup, plus the backup video).
+Run the same steps on the demo laptop first.
+
+1. **The machine.** `make bench ARGS="machine"` prints its block. A laptop that is not
+   in `src/tools/bench/machines.json` gets a row there and in
+   [benchmarks](benchmarks.md#machines) before its numbers are written down.
+2. **Fresh clone to the live view**, following only the README: `make preflight`,
+   `make up`, the live view fresh. Note the time against M5's 30 min.
+3. **Memory.** During a `soak-200` run, `make bench ARGS="mem --save"` shows the
+   total under 3.5 GB ([deployment](architecture/deployment.md#resources)) and
+   0 OOM kills.
+4. **The two failures.** `make f1 RUNS=1` and `make f2 RUNS=1` both pass.
+5. **The backup video** plays from the laptop's disk, with no network.
+
+On Dec 8 the stack is live 30 min before the session, or the backup video is shown
+(R4's trigger).

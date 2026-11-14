@@ -26,7 +26,9 @@ catch-up never leaks into the next run's numbers. Detection is polled once a sec
 dashboards use. Grafana refreshes the health view every 5 s, so on screen a signal can
 show up to 5 s after the time recorded here.
 
-Results: `results/<start>_<scenario>.json`, one entry per run plus min/median/max.
+Results: `results/<start>_<scenario>.json`, one entry per run plus min/median/max,
+with the [bench's machine block](../../tools/bench/README.md) (a machine that is not in
+`machines.json` stops the drill; `--allow-unknown-machine` for a check you will not cite).
 The numbers are copied into [benchmarks](../../../docs/benchmarks.md#tests) as
 `REL-04-F1` and `REL-04-F2`, and written after every run, so a drill stopped part-way
 keeps the runs before it. `make f1` checks first that the running stack has ING-06
