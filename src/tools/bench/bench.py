@@ -349,6 +349,7 @@ def cmd_soak(a):
     log(f"window closed; waiting {SETTLE_S} s for its last events to be stored")
     time.sleep(SETTLE_S)
 
+    statements = parse_pgss(psql(PGSS_TOP)) if pgss_loaded(info) else None   # before the bench's own query
     stages = parse_stages(psql(stages_sql(run_id, t0, t1))[0], window_s=t1 - t0)
     mem = summarize_samples(samples)
     mem["cgroup"] = cgroup_peaks(names)
@@ -357,8 +358,8 @@ def cmd_soak(a):
             "machine": mach, "stack": info, "run_id": run_id,
             "window": {"from": round(t0, 3), "to": round(t1, 3), "s": round(t1 - t0, 1)},
             "stages": stages, "mem": mem}
-    if pgss_loaded(info):
-        body["pg_stat_statements"] = parse_pgss(psql(PGSS_TOP))
+    if statements is not None:
+        body["pg_stat_statements"] = statements
     if a.profile_tools:
         body["flink_tasks"] = flink_tasks(t1 - t0)
         body["py_spy"] = pyspy_finish(pyspy, pyspy_dir) if pyspy else {}

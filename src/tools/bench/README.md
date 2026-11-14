@@ -22,6 +22,34 @@ COMPOSE_PROJECT_NAME=pulse-bench make bench ARGS="soak --fresh --name <label>"
 | `stages` | Delay by stage of any stored run, or of a window of it (`--since`, `--until`, event time) | The same SQL |
 | `mem` | Memory and CPU per container now, and the total against the target | One `docker stats` sample and the cgroup peaks (`--save` writes a file) |
 
+## Profiling (REL-07)
+
+With `docker-compose.profiling.yml` (TimescaleDB loads `pg_stat_statements`), every
+`soak` resets the statement stats when the window opens and records the top 12
+statements when it closes. `--profile-tools` adds the rest of the
+[profiling method](../../../docs/test-plan.md#profiling-method):
+
+- **py-spy** (`infra/py-spy/`) runs next to the connector, the validator, the ingest
+  sink and the TaskManager, in each one's PID namespace (`--pid container:…`,
+  `SYS_PTRACE`). It samples every Python process there, the PyFlink workers
+  included, for `--pyspy-s` (60 s) in the middle of the window, at `--pyspy-rate`
+  (100 Hz), without pausing them. The raw stacks go next to the result
+  (`…_py-spy/`). The result keeps each process's top functions by self and inclusive
+  share.
+- **Flink task times:** each task's busy, backpressured and idle time (ms per s),
+  averaged over the window, from the Flink reporter in Prometheus.
+
+```bash
+make down
+export COMPOSE_PROJECT_NAME=pulse-bench COMPOSE_FILE=docker-compose.yml:docker-compose.profiling.yml
+make bench ARGS="soak --fresh --profile-tools --name baseline"
+```
+
+py-spy adds load, so the runs that measure a before/after pair leave
+`--profile-tools` off but keep the override on both sides.
+
+## How it measures
+
 **Delay by stage** uses the formulas of the
 [metrics contract](../../../docs/contracts/metrics.md#delay-by-stage): ingest
 `ingested_at − ts`, validate `validated_at − ingested_at`, store
