@@ -41,6 +41,11 @@ The memory limits marked *target* are budgets, not measurements.
 | `tools` | console, pulsectl, flink-client | Operator tools. The console is a second direct reader of the emulator, so never run it during a measured run. |
 | `comparison` | spark | Only for the engine comparison ([L-comparison](../decisions/log.md)). `make comparison` starts it next to the core stack. |
 
+`docker-compose.profiling.yml` is an override for the M7 profiling runs
+([test plan](../test-plan.md#profiling-method)): TimescaleDB loads
+`pg_stat_statements`. Use it with
+`COMPOSE_FILE=docker-compose.yml:docker-compose.profiling.yml`; the demo never does.
+
 The demo is meant to be the core pipeline only ([L-demo-profile](../decisions/log.md),
 Draft).
 

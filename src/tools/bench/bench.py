@@ -7,6 +7,8 @@
     make bench ARGS="soak --fresh --name before-1"    # the same on a fresh stack (M7 runs)
     make bench ARGS="stages --run <run_id>"           # delay by stage of a past run
     make bench ARGS="mem"                             # memory now, against the 3.5 GB target
+    make bench ARGS="soak --profile-tools"            # plus py-spy, pg_stat_statements and
+                                                      #   Flink busy/backpressure (REL-07)
 
 Every result goes to results/<start>_<kind>[_<name>].json with the machine block
 (machine.py), the git sha and the compose files in use. A machine that is not in
@@ -18,6 +20,13 @@ recomputed later from the stored run. Replayed rows (origin = dlq_replay) and th
 `sample` source are left out, as on the health view. The window is by event time
 (`ts`), from the end of the warm-up to the end of the soak, read on the database's
 clock, which the emulator shares (both run in the Docker VM).
+
+With pg_stat_statements loaded (docker-compose.profiling.yml), every soak resets it
+when the window opens and records the top statements when it closes. --profile-tools
+also samples every Python process of the pipeline with py-spy for --pyspy-s in the
+middle of the window, and records each Flink task's busy, backpressured and idle
+time averaged over the window (L-profiling). py-spy adds load, so the runs that
+measure a before/after pair leave it off.
 
 Needs Python 3.9+, the stdlib and Docker, like the drills.
 """
@@ -34,8 +43,8 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import machine                                                     # noqa: E402
-from pulse_stack import (ROOT, compose, db_now, job_state, log, psql,  # noqa: E402
-                         start_run, wait_until)
+from pulse_stack import (ROOT, compose, db_now, job_state, log, prom_vector,  # noqa: E402
+                         psql, start_run, wait_until)
 
 RESULTS = pathlib.Path(__file__).resolve().parent / "results"
 MEM_TARGET_MIB = 3.5 * 1024        # deployment.md#resources: under 3.5 GB, as `make mem` shows it
@@ -48,6 +57,14 @@ STAGES = (
     ("end_to_end", "stored_at - ts"),       # M3 adds the live view's refresh (<= 1 s)
 )
 QUANTILES = (0.5, 0.95, 0.99)
+PYSPY_IMAGE = "pulse-py-spy:dev"
+PYSPY_TARGETS = ("connector", "validator", "ingest-sink", "flink-taskmanager")   # every Python process
+FLINK_TASK_METRICS = ("busyTimeMsPerSecond", "backPressuredTimeMsPerSecond", "idleTimeMsPerSecond")
+PGSS_TOP = """SELECT calls, round(total_exec_time::numeric, 1), round(mean_exec_time::numeric, 3), rows,
+       left(regexp_replace(query, '\\s+', ' ', 'g'), 200)
+FROM pg_stat_statements WHERE dbid = (SELECT oid FROM pg_database WHERE datname = 'pulse')
+ORDER BY total_exec_time DESC LIMIT 12"""
+FRAME_LINE = re.compile(r":\d+\)$")
 RUN_ID = re.compile(r"^[A-Za-z0-9._:-]+$")
 SIZE = re.compile(r"^\s*([0-9.]+)\s*([KMGT]?i?B)\s*$")
 UNITS = {"B": 1, "kB": 1e3, "KB": 1e3, "MB": 1e6, "GB": 1e9, "TB": 1e12,
@@ -124,6 +141,38 @@ def summarize_samples(samples):
             "target_mib": MEM_TARGET_MIB}
 
 
+def pyspy_top(lines, n=12):
+    """py-spy raw output (one 'frame;frame;...;frame count' per stack) -> the share of
+    samples per function, as the innermost frame (self) and anywhere in the stack
+    (inclusive). Line numbers are dropped, so a function counts once."""
+    total, own, incl = 0, {}, {}
+    for line in lines:
+        stack, _, count = line.strip().rpartition(" ")
+        if not stack or not count.isdigit():
+            continue
+        c = int(count)
+        total += c
+        frames = [FRAME_LINE.sub(")", f) for f in stack.split(";")]
+        own[frames[-1]] = own.get(frames[-1], 0) + c
+        for f in set(frames):
+            incl[f] = incl.get(f, 0) + c
+
+    def top(d):
+        return [[f, round(100 * c / total, 1)] for f, c in sorted(d.items(), key=lambda x: -x[1])[:n]]
+    return {"samples": total, "self_pct": top(own), "inclusive_pct": top(incl)} if total else {"samples": 0}
+
+
+def parse_pgss(rows):
+    """PGSS_TOP rows -> dicts. The query is last and may hold the '|' separator."""
+    return [{"calls": int(r[0]), "total_ms": float(r[1]), "mean_ms": float(r[2]), "rows": int(r[3]),
+             "query": "|".join(r[4:])} for r in rows]
+
+
+def flink_task_name(name):
+    """Prometheus spells the chain with '_' for every punctuation mark; keep it short."""
+    return re.sub(r"_+", " ", name).strip()
+
+
 # --------------------------------------------------------- reading the stack
 def running_containers():
     """Names of this compose project's running containers."""
@@ -155,6 +204,54 @@ def cgroup_peaks(names):
         ev = dict(line.split() for line in lines[1:] if len(line.split()) == 2)
         out[n] = {"peak_mib": round(int(lines[0]) / 2**20, 1), "limit_hits": int(ev.get("max", 0)),
                   "oom_kills": int(ev.get("oom_kill", 0))}
+    return out
+
+
+def pgss_loaded(info):
+    return "pg_stat_statements" in (info.get("shared_preload_libraries") or "")
+
+
+def pgss_reset():
+    psql("CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
+    psql("SELECT pg_stat_statements_reset()")
+
+
+def flink_tasks(window_s):
+    out = {}
+    for m in FLINK_TASK_METRICS:
+        for labels, v in prom_vector(f"avg_over_time(flink_taskmanager_job_task_{m}[{int(window_s)}s])"):
+            task = f"{flink_task_name(labels.get('task_name', '?'))} #{labels.get('subtask_index', '0')}"
+            out.setdefault(task, {})[m] = round(v, 1)
+    return out
+
+
+def pyspy_start(seconds, rate, outdir):
+    """One py-spy container per target, in the target's PID namespace, all at once."""
+    subprocess.run(["docker", "build", "-q", "-t", PYSPY_IMAGE, str(ROOT / "infra" / "py-spy")],
+                   capture_output=True, text=True, check=True, timeout=600)
+    outdir.mkdir(parents=True, exist_ok=True)
+    procs = []
+    for svc in PYSPY_TARGETS:
+        cid = compose("ps", "-q", svc).stdout.strip()
+        if not cid:
+            continue
+        procs.append((svc, subprocess.Popen(
+            ["docker", "run", "--rm", "--pid", f"container:{cid}", "--cap-add", "SYS_PTRACE",
+             "-v", f"{outdir}:/out", PYSPY_IMAGE, svc, str(int(seconds)), str(int(rate))],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)))
+    return procs
+
+
+def pyspy_finish(procs, outdir):
+    out = {}
+    for svc, p in procs:
+        text, _ = p.communicate(timeout=600)
+        cmdlines = {line.split(" pid ")[1].split(":")[0]: line.split(": ", 1)[1]
+                    for line in text.splitlines() if " pid " in line and ": " in line}
+        for f in sorted(outdir.glob(f"{svc}-*.txt")):
+            pid = f.stem.rsplit("-", 1)[1]
+            out[f.stem] = {"cmdline": cmdlines.get(pid), "exit": p.returncode,
+                           **pyspy_top(f.read_text().splitlines())}
     return out
 
 
@@ -224,13 +321,26 @@ def cmd_soak(a):
     print(f"soak {a.profile}, {a.minutes:g} min, on {mach['id'] or 'an unknown machine'}")
     if a.fresh:
         fresh_stack()
+    info = stack_info()
+    if a.profile_tools and not pgss_loaded(info):
+        sys.exit("  --profile-tools needs pg_stat_statements: start the stack with\n"
+                 "  COMPOSE_FILE=docker-compose.yml:docker-compose.profiling.yml")
     run_id = start_run(a.profile, a.warmup_s)
     names = running_containers()
+    if pgss_loaded(info):
+        pgss_reset()
+    pyspy_dir = RESULTS / f"{started:%Y-%m-%dT%H%M}_soak{'_' + a.name if a.name else ''}_py-spy"
+    pyspy_at = max(0.0, a.minutes * 30 - a.pyspy_s / 2)      # centred in the window
+    pyspy = None
     t0 = db_now()
     log(f"window opens: {a.minutes:g} min, a docker stats sample every {a.sample_s:g} s")
     samples, end = [], time.monotonic() + a.minutes * 60
+    opened = time.monotonic()
     while time.monotonic() < end:
         tick = time.monotonic()
+        if a.profile_tools and pyspy is None and tick - opened >= pyspy_at:
+            log(f"py-spy: {a.pyspy_s:g} s on {', '.join(PYSPY_TARGETS)} at {a.pyspy_rate} Hz")
+            pyspy = pyspy_start(a.pyspy_s, a.pyspy_rate, pyspy_dir)
         samples.append((time.time(), docker_stats(names)))
         if len(samples) % max(1, int(300 / a.sample_s)) == 0:
             log(f"{len(samples)} samples, {(end - time.monotonic()) / 60:.1f} min to go")
@@ -244,9 +354,15 @@ def cmd_soak(a):
     mem["cgroup"] = cgroup_peaks(names)
     body = {"kind": "soak", "name": a.name, "profile": a.profile, "minutes": a.minutes,
             "warmup_s": a.warmup_s, "fresh": a.fresh, "started": started.isoformat(timespec="seconds"),
-            "machine": mach, "stack": stack_info(), "run_id": run_id,
+            "machine": mach, "stack": info, "run_id": run_id,
             "window": {"from": round(t0, 3), "to": round(t1, 3), "s": round(t1 - t0, 1)},
             "stages": stages, "mem": mem}
+    if pgss_loaded(info):
+        body["pg_stat_statements"] = parse_pgss(psql(PGSS_TOP))
+    if a.profile_tools:
+        body["flink_tasks"] = flink_tasks(t1 - t0)
+        body["py_spy"] = pyspy_finish(pyspy, pyspy_dir) if pyspy else {}
+        body["py_spy_s"], body["py_spy_rate_hz"] = a.pyspy_s, a.pyspy_rate
     path = save("soak", a.name, started, body)
     print_soak(body)
     print(f"  results              {path.relative_to(ROOT)}")
@@ -274,6 +390,14 @@ def print_soak(body):
             print(f"  {name:<11} p50 {v['p50']:>7.3f}  p95 {v['p95']:>7.3f}  p99 {v['p99']:>7.3f}  "
                   f"max {v['max']:>7.3f} s")
     print_mem(body["mem"])
+    for task, m in body.get("flink_tasks", {}).items():
+        print(f"  flink {task[:60]:<60} busy {m.get('busyTimeMsPerSecond', 0):>5.0f}  "
+              f"backpressured {m.get('backPressuredTimeMsPerSecond', 0):>5.0f} ms/s")
+    for q in body.get("pg_stat_statements", [])[:5]:
+        print(f"  sql {q['total_ms']:>10.1f} ms  {q['calls']:>7} calls  {q['query'][:70]}")
+    for proc, p in body.get("py_spy", {}).items():
+        top = ", ".join(f"{f.split(' (')[0]} {pct}%" for f, pct in p.get("self_pct", [])[:3])
+        print(f"  py-spy {proc:<28} {p.get('samples', 0):>6} samples  self: {top}")
 
 
 def main(argv=None):
@@ -289,6 +413,10 @@ def main(argv=None):
     s.add_argument("--name", default="", help="a label for the result file (baseline, before-1, ...)")
     s.add_argument("--fresh", action="store_true",
                    help="down -v and up --build first: DELETES this compose project's volumes")
+    s.add_argument("--profile-tools", action="store_true",
+                   help="py-spy and Flink task times too (needs docker-compose.profiling.yml)")
+    s.add_argument("--pyspy-s", type=float, default=60, help="py-spy duration, centred in the window")
+    s.add_argument("--pyspy-rate", type=int, default=100, help="py-spy samples per second")
 
     g = sub.add_parser("stages", help="delay by stage of a stored run")
     g.add_argument("--run", required=True)

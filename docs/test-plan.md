@@ -115,6 +115,18 @@ Agreed on Oct 15 ([L-profiling](decisions/log.md)).
 4. **Measure.** Run the same test 3 times before and 3 times after the change.
    Report the p95 delay and the throughput.
 
+**With the bench** ([`src/tools/bench/`](../src/tools/bench/README.md)), on the demo
+laptop, in a compose project of its own, with `docker-compose.profiling.yml` on both
+sides of the pair (it loads `pg_stat_statements`):
+
+```bash
+export COMPOSE_PROJECT_NAME=pulse-bench COMPOSE_FILE=docker-compose.yml:docker-compose.profiling.yml
+make bench ARGS="soak --fresh --profile-tools --name baseline"   # steps 1 and 2
+make bench ARGS="soak --fresh --name before-1"                   # step 4: 3 before, 3 after
+```
+
+py-spy adds load, so the six measured runs leave `--profile-tools` off.
+
 ## Component tests
 
 These run against the real emulator and the Compose broker, except T2.9, which

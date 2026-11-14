@@ -60,6 +60,12 @@ def prom(expr):
     return float(res[0]["value"][1]) if res else None
 
 
+def prom_vector(expr):
+    """Every series of a PromQL expression: [(labels, value)]."""
+    r = http(f"{PROMETHEUS}/api/v1/query?" + urllib.parse.urlencode({"query": expr}))
+    return [(s["metric"], float(s["value"][1])) for s in r["data"]["result"]]
+
+
 def job_state():
     jobs = http(f"{FLINK}/jobs/overview")["jobs"]
     live = [j["state"] for j in jobs if j["name"] == FLINK_JOB
