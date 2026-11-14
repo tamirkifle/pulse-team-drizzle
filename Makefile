@@ -107,7 +107,10 @@ f1:              ## REL-04: F1 bad-data burst, timed (RUNS=3, PROFILE=soak-200)
 f2:              ## REL-04: F2 Flink TaskManager killed, timed (RUNS=3, PROFILE=soak-200)
 	python3 src/reliability-devops/drills/drill.py f2 --runs $(or $(RUNS),3) --profile $(or $(PROFILE),soak-200)
 
+bench:           ## REL-06: the unified bench: make bench ARGS="soak" (see src/tools/bench/README.md)
+	python3 src/tools/bench/bench.py $(or $(ARGS),--help)
+
 config:          ## validate docker-compose.yml
 	$(COMPOSE) config -q && echo "  docker-compose.yml is valid"
 
-.PHONY: help up tools comparison comparison-drop down clean logs topics tail-raw counts reset dlq-replay preflight mem ports targets psql db-reset flink-run flink-jobs f1 f2 config
+.PHONY: help up tools comparison comparison-drop down clean logs topics tail-raw counts reset dlq-replay preflight mem ports targets psql db-reset flink-run flink-jobs f1 f2 bench config

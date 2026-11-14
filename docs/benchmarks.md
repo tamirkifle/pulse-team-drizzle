@@ -31,6 +31,7 @@ number keep it.
 | M4 | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | Runbook and baseline-probe measurements; the machine was not written down |
 | M5 | Apple M4, 10-core | 16 GB host; Docker VM 10 CPU, 7.75 GB | macOS 26.5.2 + Docker Desktop (engine 29.8.2, linuxkit 7.0.14) | Docker Desktop | not recorded | `7be22976…22cc` | Aryan's laptop |
 | M-yiting | Intel Core i5-12500H, 12 cores / 16 threads | 16 GB host; Docker VM 16 CPU, 7.6 GiB | Windows 11 + Docker Desktop 24.0.7 (WSL 2) | Docker Desktop | 3.12 (in containers) | `7be22976…22cc` | Yiting's laptop |
+| M-tamir | Apple M1 Pro, 10-core (same laptop as M1 and M2) | 16 GB host; Docker VM 6 CPU, 5.79 GiB (6,212,349,952 bytes) | macOS 15.7.1 + Docker Desktop (engine 29.6.1, Compose 5.3.0, linuxkit 6.12.76) | Docker Desktop | 3.12 (in containers) | `7be22976…22cc` | The demo laptop ([L-measure-env](decisions/log.md)). The bench recognises it (`src/tools/bench/machines.json`); a resized Docker VM is a new machine |
 
 ## Tests
 
