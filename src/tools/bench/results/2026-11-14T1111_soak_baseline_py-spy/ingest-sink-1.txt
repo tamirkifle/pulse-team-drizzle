@@ -1,0 +1,2 @@
+<module> (ingest_sink.py:332);main (ingest_sink.py:325);run (ingest_sink.py:255) 14
+_bootstrap (threading.py:1032);_bootstrap_inner (threading.py:1075);run (threading.py:1012);process_request_thread (socketserver.py:697);finish_request (socketserver.py:362);__init__ (socketserver.py:766);handle (wsgiref/simple_server.py:134);run (wsgiref/handlers.py:136);setup_environ (wsgiref/handlers.py:161) 1
