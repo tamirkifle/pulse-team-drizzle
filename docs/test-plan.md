@@ -92,15 +92,39 @@ steps are in the [runbook](runbook.md#failure-drills-f1-and-f2).
 
 ## Engine comparison
 
-Agreed on Oct 15 ([L-comparison](decisions/log.md)). The comparison is time-boxed.
+Agreed on Oct 15 ([L-comparison](decisions/log.md)), method agreed on Nov 10 on #20
+([L-comparison-late](decisions/log.md)). The comparison is time-boxed.
 
 - **Slice:** the 1-min average heart rate per device, computed from `valid-events`.
-- **Engines:** Flink and Spark Structured Streaming. Both read the same Kafka topic
-  from the same offsets, so the input is identical. Spark never reads the emulator.
-- **Load:** `soak-200` first, then a step load.
-- **Measures:** p50 and p95 delay, maximum sustained throughput, CPU and memory.
+- **Engines:** Flink and Spark Structured Streaming. Both read the same Kafka topic,
+  so the input is identical. Spark never reads the emulator.
+  - **Spark** (`spark_slice.py`) upserts each event into `telemetry_spark` with the
+    pipeline's key, and `telemetry_spark_1m`, defined like `telemetry_1m`, computes
+    the minute.
+  - **Flink slice** (`flink_slice.py`) does the same work on Flink: parse each event,
+    upsert it into `telemetry_flink`, and `telemetry_flink_1m` computes the minute. It
+    uses the pipeline's parser, JDBC sink and settings. This is the fair comparison.
+  - **Flink pipeline** (`thin_slice.py`) is the job as the pipeline runs it, storing
+    in `telemetry`. It does more per event: the quality rule and the `device_state`
+    and `quality_events` writes. Its numbers show what that work costs, not the engine.
+- **One engine at a time** (risk R5). The other is stopped, so neither takes CPU from
+  the one measured.
+- **Load:** `soak-200`, the highest the emulator sends (≈143 ev/s delivered, T01). It
+  has no higher preset, so a preloaded backlog replaces the step load.
 - **Output:** a short written conclusion with the numbers. Add the numbers to
   [benchmarks](benchmarks.md).
+
+`make comparison-bench` runs all three tests 3 times each
+([`comparison/bench.sh`](../src/processing/comparison/bench.sh)); add the Flink slice
+with `ENGINES="flink spark flink-slice"`. The Spark and Flink slice tables exist only
+while it runs.
+
+| Measure | Definition | Procedure |
+|---|---|---|
+| **Delay** | `stored_at − validated_at` per row: from the validator's write to `valid-events` to the row stored. This is the engine plus its database write, the store stage inside M3's delay. Report p50, p95 and max. | A fresh `soak-200` run. Wait until the engine has caught up and settled (every row stored in the last 30 s is under 10 s late), then 60 s warm-up, then a 600 s window. Rows with `validated_at` in the window count. All Flink runs come first, then all Spark runs, so Flink is not restarted on a backlog between its runs. |
+| **Throughput** | Rows stored per second while reading a preloaded backlog, over the middle 80 % of the backlog rows by `stored_at`. This is the most the engine can store, not the input rate. | Both engines stopped, a fresh run sends for 900 s into `valid-events`. Then Flink reads it, then Spark reads the same offsets (at most 10,000 rows per micro-batch). Both must store the whole backlog. The Flink slice reads a backlog of its own, built the same way. |
+| **Correctness** | After the aggregates are refreshed, `telemetry_1m` matches `telemetry_spark_1m` (and `telemetry_flink_1m`, for the slice's runs) row for row over every measured run: same (minute, device, activity) rows and the same values. | Both engines catch up, both aggregates are refreshed over the runs, and the last 2 minutes are left out. |
+| **Resources** | Average CPU and peak memory per container (`docker stats`, every second) | Over each delay window and each backlog read |
 
 ## Profiling method
 

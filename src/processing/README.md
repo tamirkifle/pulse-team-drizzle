@@ -22,6 +22,9 @@ See the correctness model in [ADR-0002](../../docs/decisions/adr/0002-correctnes
 | `tools/late_check.py` | PRC-03-late: injects `late` through the emulator API and checks each held event in the database ([benchmarks](../../docs/benchmarks.md)) |
 | `tools/produce_example.py` | Sends the contract example to `valid-events`, until the validator (ING-04) produces real ones |
 | `comparison/spark_slice.py`, `comparison/spark_tables.sql` | REL-05: the comparison slice on Spark. It stores `valid-events` in `telemetry_spark`, and `telemetry_spark_1m` computes the minute, as Flink and `telemetry_1m` do. Runs in the `spark` service: `make comparison` |
+| `comparison/bench.sh` | PRC-06: Flink vs Spark delay, throughput and correctness, one engine at a time, 3 runs each ([test plan](../../docs/test-plan.md#engine-comparison)). Writes TSV files to `comparison/results/<UTC time>/`: `make comparison-bench` |
+| `comparison/flink_slice.py` | PRC-06: the slice on Flink with only the work Spark does (parse each event, upsert it into `telemetry_flink`), for a fair comparison. `bench.sh` starts it with `ENGINES=flink-slice` and creates and drops its tables |
+| `engine-comparison/` | PRC-06 spike (Oct 16–20), before the pipeline existed: Flink SQL and PySpark windows on a Kafka of its own, not `valid-events`. Historical; results in [RESULTS.md](engine-comparison/RESULTS.md) and PRC-06-lat / PRC-06-tput in [benchmarks](../../docs/benchmarks.md). The PRC-06 runs on the pipeline are in `comparison/` |
 | `plan-b-readiness/` | PRC-09: the ADR-0002 late and gap rules on Spark and on PyFlink, for the Plan B decision. Results in its README |
 
 ## PRC-01: run the spike

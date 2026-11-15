@@ -26,6 +26,10 @@ comparison-drop: ## drop Spark's comparison tables (stop Spark first; it recreat
 	$(COMPOSE) exec -T timescaledb psql -U pulse -d pulse -c \
 	  "DROP MATERIALIZED VIEW IF EXISTS telemetry_spark_1m; DROP TABLE IF EXISTS telemetry_spark;"
 
+comparison-bench: ## PRC-06: Flink vs Spark delay, throughput, correctness (~3 h; RUNS=1 MEASURE_S=60 BACKLOG_S=60 for a check)
+	$(COMPOSE) --profile comparison build spark
+	bash src/processing/comparison/bench.sh
+
 down:            ## stop everything, Spark included, keep volumes
 	$(COMPOSE) --profile comparison down
 
@@ -110,4 +114,4 @@ f2:              ## REL-04: F2 Flink TaskManager killed, timed (RUNS=3, PROFILE=
 config:          ## validate docker-compose.yml
 	$(COMPOSE) config -q && echo "  docker-compose.yml is valid"
 
-.PHONY: help up tools comparison comparison-drop down clean logs topics tail-raw counts reset dlq-replay preflight mem ports targets psql db-reset flink-run flink-jobs f1 f2 config
+.PHONY: help up tools comparison comparison-drop comparison-bench down clean logs topics tail-raw counts reset dlq-replay preflight mem ports targets psql db-reset flink-run flink-jobs f1 f2 config
