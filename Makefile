@@ -26,7 +26,7 @@ comparison-drop: ## drop Spark's comparison tables (stop Spark first; it recreat
 	$(COMPOSE) exec -T timescaledb psql -U pulse -d pulse -c \
 	  "DROP MATERIALIZED VIEW IF EXISTS telemetry_spark_1m; DROP TABLE IF EXISTS telemetry_spark;"
 
-comparison-bench: ## PRC-06: Flink vs Spark delay, throughput, correctness (~3 h; RUNS=1 MEASURE_S=60 BACKLOG_S=60 for a check)
+comparison-bench: ## PRC-06: Flink pipeline, Spark slice, Flink slice: delay, throughput, correctness (~4.5 h; RUNS=1 MEASURE_S=60 BACKLOG_S=60 for a check)
 	$(COMPOSE) --profile comparison build spark
 	bash src/processing/comparison/bench.sh
 

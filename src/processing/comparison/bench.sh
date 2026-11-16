@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
-# PRC-06 engine comparison (#20): Flink as the pipeline runs it (thin_slice.py into
-# telemetry, telemetry_1m computes the minute) against the Spark slice (spark_slice.py
-# into telemetry_spark, telemetry_spark_1m computes the minute). The method was agreed
-# on #20 and is decision row L-comparison-late.
+# PRC-06 engine comparison (#20), three engines (ENGINES):
+#   flink-pipeline  the Flink job as the pipeline runs it (thin_slice.py into telemetry,
+#                   telemetry_1m computes the minute)
+#   spark-slice     the slice on Spark (spark_slice.py into telemetry_spark,
+#                   telemetry_spark_1m computes the minute)
+#   flink-slice     the slice on Flink, with only the work spark-slice does
+#                   (flink_slice.py into telemetry_flink, telemetry_flink_1m computes it)
+# The method was agreed on #20 and is decision row L-comparison-late.
 #
-#   make comparison-bench                          3 delay runs per engine, 3 throughput runs
+#   make comparison-bench                          all three engines, 3 runs of each test
+#   ENGINES="spark-slice flink-slice" make comparison-bench    a subset
 #   RUNS=1 MEASURE_S=60 BACKLOG_S=60 make comparison-bench    a quick check
 #
 # Run it on the core stack (`make up`); it starts and stops Spark and the Flink
@@ -16,19 +21,22 @@
 #   store stage in the metrics contract). p50, p95 and max, with CPU and memory from
 #   `docker stats` over the same window.
 # Throughput (RUNS times): both engines stop, a fresh run builds a backlog for
-#   BACKLOG_S, and the valid-events end offsets at its start are kept. Flink starts
-#   and reads it; then Flink stops and Spark starts from those same offsets, so both
-#   read the same input. Throughput = rows of the backlog stored per second over the
-#   middle 80 % of them (by stored_at), so start-up and the tail do not count.
+#   BACKLOG_S, and the valid-events end offsets at its start are kept. The Flink
+#   pipeline starts and reads it; then it stops and the Spark slice starts from those
+#   same offsets, so both read the same input. The Flink slice reads a backlog of its
+#   own, built the same way, from the offsets at its start (tput_slice).
+#   Throughput = rows of the backlog stored per second over the middle 80 % of them
+#   (by stored_at), so start-up and the tail do not count.
 #   Spark reads at most SPARK_MAX_OFFSETS offsets per micro-batch here; without a cap
 #   the whole backlog is one batch, as the spike found. Elsewhere Spark gets the
 #   compose default (10,000, REL-05), which a caught-up Spark at soak-200 never reaches.
-# Correctness: both engines run and catch up, both aggregates are refreshed over the
-#   runs (a backlog stored in seconds can leave a minute half-refreshed), and
-#   telemetry_1m and telemetry_spark_1m must match row for row for every measured run.
+# Correctness: the Flink pipeline and a slice run and catch up, both aggregates are
+#   refreshed over the runs (a backlog stored in seconds can leave a minute
+#   half-refreshed), and telemetry_1m must match telemetry_spark_1m (the Spark slice's
+#   runs) and telemetry_flink_1m (the Flink slice's runs) row for row.
 #
-# On any exit, also an error or Ctrl-C, it stops Spark, drops telemetry_spark and
-# telemetry_spark_1m, and brings the Flink TaskManager and the job back (#20).
+# On any exit, also an error or Ctrl-C, it stops Spark and the Flink slice, drops
+# their tables and aggregates, and brings the Flink TaskManager and the job back (#20).
 #
 # Results go to src/processing/comparison/results/<UTC time>/: latency.tsv,
 # tput.tsv, correctness.tsv, the raw `docker stats` samples, and meta.txt.
@@ -44,7 +52,7 @@ MEASURE_S=${MEASURE_S:-600}
 BACKLOG_S=${BACKLOG_S:-900}
 SPARK_MAX_OFFSETS=${SPARK_MAX_OFFSETS:-10000}
 TESTS=${TESTS:-latency tput correctness}   # a subset, e.g. TESTS=tput, for a check
-ENGINES=${ENGINES:-flink spark}            # add flink-slice for the Flink job with only the slice
+ENGINES=${ENGINES:-flink-pipeline spark-slice flink-slice}   # names in the header; a subset runs only those
 FLINK_JOB_NAME=prc-02-thin-slice
 SLICE_JOB_NAME=prc-06-flink-slice
 FLINK_URL=http://localhost:${FLINK_UI_PORT:-8082}
@@ -230,13 +238,13 @@ end_offsets() {  # valid-events end offsets as Spark's startingOffsets JSON
 }
 
 # ------------------------------------------------------------------ tests
-latency() {      # latency <flink|flink-slice|spark> <n>
+latency() {      # latency <engine> <n>
   local engine=$1 n=$2 table run t1 t2 stats
   case $engine in
-    flink)       table=telemetry; spark_stop; pipeline_up ;;
-    flink-slice) table=telemetry_flink; slice_running || slice_start committed ;;
-    spark)       table=telemetry_spark; job_cancel "$SLICE_JOB_NAME"; flink_stop
-                 spark_up ;;   # resumes from its checkpoint
+    flink-pipeline) table=telemetry; spark_stop; pipeline_up ;;
+    flink-slice)    table=telemetry_flink; slice_running || slice_start committed ;;
+    spark-slice)    table=telemetry_spark; job_cancel "$SLICE_JOB_NAME"; flink_stop
+                    spark_up ;;   # resumes from its checkpoint
   esac
   wait_until "$engine to catch up" 1800 caught_up "$table"
   wait_until "$engine to settle" 1800 settled "$table"
@@ -298,20 +306,20 @@ tput() {         # tput <n>
   sleep "$BACKLOG_S"
   tb=$(db_now)
 
-  sample_start "$OUT/stats-tput-flink-$n.txt"; flink_start
+  sample_start "$OUT/stats-tput-flink-pipeline-$n.txt"; flink_start
   wait_until "Flink to read the backlog" 3600 read_backlog telemetry "$run" "$tb"
   sample_stop; flink_stop
   f=$(backlog_rate telemetry "$run" "$tb")
 
   spark_fresh
-  sample_start "$OUT/stats-tput-spark-$n.txt"; spark_start "$offsets" "$SPARK_MAX_OFFSETS"
+  sample_start "$OUT/stats-tput-spark-slice-$n.txt"; spark_start "$offsets" "$SPARK_MAX_OFFSETS"
   wait_until "Spark to read the backlog" 3600 read_backlog telemetry_spark "$run" "$tb"
   sample_stop
   s=$(backlog_rate telemetry_spark "$run" "$tb")
 
-  printf 'flink\t%s\t%s\t%s\t%s\n' "$n" "$run" "${f//|/$'\t'}" "$(sample_summary "$OUT/stats-tput-flink-$n.txt")" >>"$OUT/tput.tsv"
-  printf 'spark\t%s\t%s\t%s\t%s\n' "$n" "$run" "${s//|/$'\t'}" "$(sample_summary "$OUT/stats-tput-spark-$n.txt")" >>"$OUT/tput.tsv"
-  log "throughput $n: Flink ${f#*|} rows/s, Spark ${s#*|} rows/s (backlog ${f%%|*} / ${s%%|*} rows)"
+  printf 'flink-pipeline\t%s\t%s\t%s\t%s\n' "$n" "$run" "${f//|/$'\t'}" "$(sample_summary "$OUT/stats-tput-flink-pipeline-$n.txt")" >>"$OUT/tput.tsv"
+  printf 'spark-slice\t%s\t%s\t%s\t%s\n' "$n" "$run" "${s//|/$'\t'}" "$(sample_summary "$OUT/stats-tput-spark-slice-$n.txt")" >>"$OUT/tput.tsv"
+  log "throughput $n: Flink pipeline ${f#*|} rows/s, Spark slice ${s#*|} rows/s (backlog ${f%%|*} / ${s%%|*} rows)"
   RUN_IDS="$RUN_IDS,'$run'"
 }
 
@@ -390,11 +398,17 @@ for svc in emulator kafka timescaledb flink-jobmanager flink-taskmanager; do
 done
 job_running || die "the Flink job $FLINK_JOB_NAME is not RUNNING: make up first"
 
+has() { case " $2 " in *" $1 "*) return 0 ;; esac; return 1; }   # has <word> <list>
+for engine in $ENGINES; do
+  has "$engine" "flink-pipeline spark-slice flink-slice" \
+    || die "unknown engine '$engine' in ENGINES: use flink-pipeline, spark-slice, flink-slice"
+done
+
 mkdir -p "$OUT"
 printf 'engine\tn\trun\trows\tp50_s\tp95_s\tmax_s\tcpu/mem\n' >"$OUT/latency.tsv"
 printf 'engine\tn\tminute\trows\tp50_s\tp95_s\n' >"$OUT/latency-by-minute.tsv"
 printf 'engine\tn\trun\tbacklog_rows\trows_per_s\tcpu/mem\n' >"$OUT/tput.tsv"
-printf 'run\tagainst\tflink_minutes\tother_minutes\tone_side_only\tdiffer\n' >"$OUT/correctness.tsv"
+printf 'run\tagainst\tpipeline_minutes\tother_minutes\tone_side_only\tdiffer\n' >"$OUT/correctness.tsv"
 {
   echo "date        $(date -u +%FT%TZ)"
   echo "commit      $(git rev-parse --short HEAD) $(git diff --quiet || echo '(dirty)')"
@@ -405,9 +419,8 @@ log "results in $OUT"
 
 trap cleanup EXIT INT TERM
 RUN_IDS= SLICE_RUN_IDS=
-has() { case " $2 " in *" $1 "*) return 0 ;; esac; return 1; }   # has <word> <list>
 
-if has spark "$ENGINES"; then
+if has spark-slice "$ENGINES"; then
   # A fresh start: Spark recreates its tables and starts from the latest offset, so it
   # skips the old backlog; once it has stored a batch it stops, and from then on it
   # resumes from its checkpoint and stores every measured run.
@@ -424,18 +437,18 @@ if has flink-slice "$ENGINES"; then
     --delete --group "$SLICE_JOB_NAME" >/dev/null 2>&1 || true   # fails harmlessly if it never existed
 fi
 
-# Each engine's runs back to back, in the order of ENGINES: Flink is never stopped
-# between its runs, so it never restarts on a 20-minute backlog (the first full run's
-# Flink runs 1 and 2 started before it had settled).
+# Each engine's runs back to back, in the order of ENGINES: the Flink pipeline is never
+# stopped between its runs, so it never restarts on a 20-minute backlog (the first full
+# run's Flink runs 1 and 2 started before it had settled).
 if has latency "$TESTS"; then
   for engine in $ENGINES; do for n in $(seq 1 "$RUNS"); do latency "$engine" "$n"; done; done
 fi
 if has tput "$TESTS"; then
-  if has flink "$ENGINES" && has spark "$ENGINES"; then for n in $(seq 1 "$RUNS"); do tput "$n"; done; fi
+  if has flink-pipeline "$ENGINES" && has spark-slice "$ENGINES"; then for n in $(seq 1 "$RUNS"); do tput "$n"; done; fi
   if has flink-slice "$ENGINES"; then for n in $(seq 1 "$RUNS"); do tput_slice "$n"; done; fi
 fi
 if has correctness "$TESTS"; then
-  if has spark "$ENGINES"; then correctness telemetry_spark_1m "$RUN_IDS"; fi
+  if has spark-slice "$ENGINES"; then correctness telemetry_spark_1m "$RUN_IDS"; fi
   if has flink-slice "$ENGINES"; then correctness telemetry_flink_1m "$SLICE_RUN_IDS"; fi
 fi
 log "done: $OUT"
