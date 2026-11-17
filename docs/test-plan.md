@@ -62,7 +62,7 @@ Draft).
 See [engine comparison](#engine-comparison).
 
 - **Pass:** a written conclusion that reports delay and throughput on both engines.
-- **Result so far (historical, M-yiting, Nov 16;
+- **Result so far (historical, M-yiting-2, Nov 16;
   [PRC-06-pipe-lat, -tput, -ok](benchmarks.md#tests)).** On the same work (parse,
   upsert, the same per-minute aggregate), the Flink slice had lower delay than the
   Spark slice (p95 0.28 s vs 0.39–0.41 s), slightly higher throughput (2,581–2,857 vs
@@ -140,7 +140,7 @@ slice tables exist only while it runs.
 **How to run.**
 
 1. **Conditions.** Run with the charger connected, with nothing else running on the
-   machine but this stack, and not straight after hours of other load. On M-yiting,
+   machine but this stack, and not straight after hours of other load. On M-yiting-2,
    runs on battery, or plugged in but after hours of continuous load, swung (Flink
    pipeline delay windows at p95 5–10 s, against 0.53 s otherwise); other services
    would compete for the same CPU.
