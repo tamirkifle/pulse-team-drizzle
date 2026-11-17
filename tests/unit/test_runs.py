@@ -253,3 +253,111 @@ def test_a_real_reset_after_a_straggler_is_still_found():
     t.assign("pulse-dev-001", 50, ts(10))
     t.assign("pulse-dev-001", 600, ts(7))
     assert t.assign("pulse-dev-001", 1, ts(20))[0] == "r-1"
+
+
+# --- after a reconnect that found a new run (#94) --------------------------
+
+def ts_m(minute, second=0):
+    return b"2026-11-01T17:%02d:%02d.000Z" % (minute, second)
+
+
+def soak_then_switch(t, heard, absent):
+    """A run with every device, then a reconnect into a run that has only the
+    heard devices (the profile changed while we were away)."""
+    for d in heard + absent:
+        t.assign(d, 300, ts_m(1))
+    return t.switch_all("reconnect_check", ts_m(2).decode())
+
+
+def test_device_absent_from_a_reconnect_run_joins_the_next_run_on_seq_1():
+    # Garima's M1 stack, Nov 16: soak-200, a reconnect into a 50-device run,
+    # normal-10 runs, then soak-200. Devices 051-200 stayed on the reconnect run.
+    t = tracker(run_id="r-soak")
+    heard = ["pulse-dev-%03d" % i for i in range(1, 51)]
+    absent = ["pulse-dev-%03d" % i for i in range(51, 201)]
+    assert soak_then_switch(t, heard, absent).run_id == "r-1"
+    for d in heard:
+        assert t.assign(d, 400, ts_m(3)) == ("r-1", None)
+    for minute, run in ((10, "r-2"), (20, "r-3")):            # two normal-10 runs
+        assert t.assign(heard[0], 1, ts_m(minute))[0] == run
+        for d in heard[1:10]:
+            assert t.assign(d, 1, ts_m(minute, 1)) == (run, None)
+    assert t.assign(heard[0], 1, ts_m(30))[0] == "r-4"         # soak-200
+    for d in heard[1:] + absent:
+        assert t.assign(d, 1, ts_m(30, 1)) == ("r-4", None)
+    for d in heard + absent:
+        assert t.assign(d, 2, ts_m(30, 5)) == ("r-4", None)
+    assert t.newest == "r-4"
+
+
+def test_device_absent_from_a_reconnect_run_does_not_mint():
+    t = tracker(run_id="r-soak")
+    soak_then_switch(t, ["pulse-dev-001"], ["pulse-dev-051"])
+    t.assign("pulse-dev-001", 400, ts_m(3))
+    t.assign("pulse-dev-001", 1, ts_m(10))                    # r-2
+    assert t.assign("pulse-dev-051", 1, ts_m(10, 1)) == ("r-2", None)
+    assert t.newest == "r-2"
+
+
+def test_device_heard_in_a_reconnect_run_stays_in_it():
+    t = tracker(run_id="r-soak")
+    soak_then_switch(t, ["pulse-dev-001", "pulse-dev-002"], [])
+    assert t.assign("pulse-dev-001", 450, ts_m(3)) == ("r-1", None)   # seq passed the old one
+    assert t.assign("pulse-dev-002", 120, ts_m(3)) == ("r-1", None)
+    assert t.assign("pulse-dev-002", 121, ts_m(3, 1)) == ("r-1", None)
+    assert t.newest == "r-1"
+
+
+def test_device_heard_in_a_reconnect_run_still_resets_after_it():
+    t = tracker(run_id="r-soak")
+    soak_then_switch(t, ["pulse-dev-001"], [])
+    t.assign("pulse-dev-001", 450, ts_m(3))
+    assert t.assign("pulse-dev-001", 1, ts_m(10))[0] == "r-2"
+
+
+def test_old_run_straggler_after_a_reconnect_run_keeps_the_old_run():
+    t = tracker(run_id="r-soak")
+    soak_then_switch(t, ["pulse-dev-001"], ["pulse-dev-051"])
+    assert t.assign("pulse-dev-051", 301, ts_m(1, 30)) == ("r-soak", None)
+    t.assign("pulse-dev-001", 400, ts_m(3))
+    t.assign("pulse-dev-001", 1, ts_m(10))                    # r-2
+    assert t.assign("pulse-dev-051", 1, ts_m(10, 1)) == ("r-2", None)
+
+
+def test_late_reconnect_run_line_after_a_later_run_started_keeps_the_reconnect_run():
+    # the device was in the reconnect run, but its first line there was held
+    # back (late) until after another device started the next run
+    t = tracker(run_id="r-soak")
+    soak_then_switch(t, ["pulse-dev-001", "pulse-dev-002"], [])
+    t.assign("pulse-dev-001", 400, ts_m(3))
+    t.assign("pulse-dev-001", 1, ts_m(10))                    # r-2
+    assert t.assign("pulse-dev-002", 7, ts_m(9, 58)) == ("r-1", None)
+    assert t.assign("pulse-dev-002", 1, ts_m(10, 1)) == ("r-2", None)
+
+
+def test_dropout_device_of_a_reconnect_run_joins_the_next_run():
+    # dev-002 is in the reconnect run but silent (a dropout) the whole time
+    t = tracker(run_id="r-soak")
+    soak_then_switch(t, ["pulse-dev-001", "pulse-dev-002"], [])
+    t.assign("pulse-dev-001", 450, ts_m(3))
+    assert t.assign("pulse-dev-001", 1, ts_m(10))[0] == "r-2"
+    assert t.assign("pulse-dev-002", 1, ts_m(10, 1)) == ("r-2", None)
+    assert t.assign("pulse-dev-002", 2, ts_m(10, 2)) == ("r-2", None)
+
+
+def test_two_reconnect_runs_keep_the_unheard_device_s_real_previous_run():
+    t = tracker(run_id="r-soak")
+    soak_then_switch(t, ["pulse-dev-001"], ["pulse-dev-051"])          # r-1
+    t.switch_all("reconnect_check", ts_m(2, 3).decode())               # r-2
+    assert t.assign("pulse-dev-051", 301, ts_m(1, 59)) == ("r-soak", None)
+
+
+def test_limit_absent_device_heard_while_the_reconnect_run_is_newest_stays_in_it():
+    # contract Limits: its first line of a later run comes before any device
+    # of the reconnect run resets, so it is placed in the reconnect run
+    t = tracker(run_id="r-soak")
+    soak_then_switch(t, ["pulse-dev-001"], ["pulse-dev-051"])
+    t.assign("pulse-dev-001", 450, ts_m(3))
+    assert t.assign("pulse-dev-051", 1, ts_m(10)) == ("r-1", None)
+    assert t.assign("pulse-dev-001", 1, ts_m(10, 1))[0] == "r-2"
+    assert t.assign("pulse-dev-051", 2, ts_m(10, 2)) == ("r-1", None)
