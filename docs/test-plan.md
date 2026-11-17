@@ -110,7 +110,7 @@ Agreed on Oct 15 ([L-comparison](decisions/log.md)), method agreed on Nov 10 on 
     parse each event, upsert it into `telemetry_flink`, and `telemetry_flink_1m`
     computes the minute. It uses the pipeline's parser, JDBC sink and settings. The
     Spark slice against the Flink slice is the fair comparison.
-- **One engine at a time** (risk R5). The other is stopped, so neither takes CPU from
+- **One engine at a time** (risk R5). The others are stopped, so none takes CPU from
   the one measured.
 - **Load:** `soak-200`, the highest the emulator sends (≈143 ev/s delivered, T01). It
   has no higher preset, so a preloaded backlog replaces the step load.
