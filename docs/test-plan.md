@@ -122,6 +122,39 @@ Agreed on Oct 15 ([L-comparison](decisions/log.md)), method agreed on Nov 10 on 
 subset, for example `ENGINES="spark-slice flink-slice"`. The Spark slice and Flink
 slice tables exist only while it runs.
 
+**How to run.**
+
+1. **Conditions.** Run with the charger connected, with nothing else running on the
+   machine but this stack, and not straight after hours of other load. On M-yiting,
+   runs on battery, or plugged in but after hours of continuous load, swung (Flink
+   pipeline delay windows at p95 5–10 s, against 0.53 s otherwise); other services
+   would compete for the same CPU.
+2. **A fresh stack.** `docker compose stop`, then `make up`, so the Flink TaskManager
+   is new (one left up for hours of job submits ran out of metaspace). Wait until the
+   pipeline job `prc-02-thin-slice` is RUNNING.
+3. **Empty the pipeline tables** (`make psql`). `bench.sh` does not do this; it
+   creates and drops only the slice tables. Kafka is not cleared.
+
+   ```sql
+   TRUNCATE telemetry, device_state, quality_events, dlq_events, ingest_ledger, reconciliation, control_record;
+   CALL refresh_continuous_aggregate('telemetry_1m', NULL, NULL);
+   ```
+
+4. **A quick check, then the full run.** `RUNS=1 MEASURE_S=60 BACKLOG_S=60 make
+   comparison-bench` (about 20 min) shows that everything runs; then
+   `make comparison-bench` (about 4.5 h). Without `make` (Windows), run
+   `bash src/processing/comparison/bench.sh` with the same variables. Results go to
+   `src/processing/comparison/results/<UTC time>/`.
+5. **Check the run.** The log ends with `done:` and the exit code is 0; every backlog
+   was read in full (`tput.tsv`: the Flink pipeline and the Spark slice read the same
+   row count); `correctness.tsv` has 0 in `one_side_only` and `differ` on every run;
+   the cleanup left no `telemetry_spark*` or `telemetry_flink*` table. A run that
+   fails one of these is not recorded.
+6. **Record it.** Add rows to [benchmarks](benchmarks.md) (IDs as its rules say,
+   historical until the unified bench), with the machine and the conditions above,
+   and commit only the results directory the rows cite. Write the conclusion (the
+   **Output** above) from those rows.
+
 | Measure | Definition | Procedure |
 |---|---|---|
 | **Delay** | `stored_at − validated_at` per row: from the validator's write to `valid-events` to the row stored. This is the engine plus its database write, the store stage inside M3's delay. Report p50, p95 and max. | A fresh `soak-200` run. Wait until the engine has caught up and settled (every row stored in the last 30 s is under 10 s late), then 60 s warm-up, then a 600 s window. Rows with `validated_at` in the window count. Each engine's runs are back to back, in the order of `ENGINES` (Flink pipeline, Spark slice, Flink slice by default), so the Flink pipeline is not restarted on a backlog between its runs. |
