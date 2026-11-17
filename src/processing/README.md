@@ -255,26 +255,35 @@ ingest ledger) and:
 1. copies the run's `GET /control-record` entries into `control_record`;
 2. loads `telemetry`, `dlq_events`, the ledger's `gap` records, and the `(device, seq)` pairs seen in
    `raw-events` (read from the topic's start by a background consumer);
-3. gives each seq older than 30 s its outcome with `outcomes.py`;
+3. gives its outcome, with `outcomes.py`, to each seq that reached `raw-events` more than 30 s ago;
 4. writes the rows that changed, and marks each anomaly `seen` or `not_seen`;
 5. sets `pulse_reconciliation_unexplained` (the health view's Unaccounted panel) and
    `pulse_reconciliation_last_pass_timestamp_seconds`.
 
-A run's expected seqs are, per device, 1 up to the highest seq any source names. Which outcome wins
-when a seq matches several is [L-recon-order](../../docs/decisions/log.md) (Draft):
+A run's expected seqs are, per device, 1 up to the highest seq any source names. Its devices are
+`pulse-dev-001` up to the `device_count` of the newest control-record `profile` entry at or before
+the run's start, so a device with no events in the run is expected at seq 1 and shows as
+`unexplained`. After an emulator restart (`stream_started` has no count) only the devices some
+source names are expected. Which outcome wins when a seq matches several is
+[L-recon-order](../../docs/decisions/log.md) (Draft):
 
 | Order | Outcome | Evidence |
 |---|---|---|
 | 1 | `O8_recovered`, `O2_stored_late`, `O1_stored` | the `telemetry` row (`origin`, `is_late`) |
-| 2 | `O3_dlq` | a `dlq_events` row for `(device, seq)`, or a corrupt entry's `seq_replaced` matched to an unreadable-seq row of that device |
+| 2 | `O3_dlq` | a `dlq_events` row for `(device, seq)`, or a `malformed` corrupt entry's `seq_replaced` matched to an unreadable-seq row of that device; an entry inside a gap range takes no row (T2.7) |
 | 3 | `pipeline_loss` | in `raw-events`, but neither stored nor in the DLQ |
 | 4 | `O4_dropout` | the control record's `first_missing_seq` … `last_missing_seq` |
-| 5 | `O5_connection_gap` | a ledger `gap` record's `missing` range, or a held late event released during its outage |
+| 5 | `O5_connection_gap` | a ledger `gap` record's `missing` range; for a device in its `not_seen_after`, the seqs above `last` and below that device's next dropout's `first_missing_seq`; or a held late event released during its outage |
 | 6 | `O7_discarded_by_reset` | a held late event with a reset after its hold and before its release (T2.6) |
 | — | `unexplained` | none of the above |
 
 `pipeline_loss` and `unexplained` must both be 0. O6 (warm-up) is not produced: a run's seqs start at
 1, and what a late connect missed is in the connector's gap record (O5).
+
+**During F2.** The 30 s horizon comes from `raw-events`, so it keeps moving while Flink stores
+nothing: what reached Kafka but was not stored counts as `pipeline_loss`, and Unaccounted rises.
+It falls back to 0 on the first pass after Flink has caught up. A pass runs every 60 s, so an
+outage shows only once it is longer than 30 s plus the wait for the next pass (up to 90 s).
 
 **Final pass.** A run ends at the next run's `run_started` (#19). End it with a short cooldown run,
 not `/stop`: `/stop` drops what the emulator still holds (its send queues and held late events), and

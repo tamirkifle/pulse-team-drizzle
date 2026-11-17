@@ -8,8 +8,9 @@ Each pass (L-recon-live, docs/contracts/database.md "reconciliation"):
   1. reads GET /control-record and upserts the run's entries into `control_record`;
   2. loads the run's evidence: telemetry, dlq_events, the ledger's gap records, the
      control record, and the (device, seq) pairs seen in raw-events;
-  3. classifies with outcomes.py, over the seqs older than the 30 s settle horizon
-     during a run, or every seq in a final pass;
+  3. classifies with outcomes.py, over the seqs that reached raw-events more than the
+     30 s settle horizon ago during a run (so F2 shows as pipeline_loss), or every seq
+     in a final pass, for every device of the run's profile;
   4. writes the changed `reconciliation` rows and each anomaly's `coverage`;
   5. sets pulse_reconciliation_unexplained and ..._last_pass_timestamp_seconds.
 
@@ -19,7 +20,8 @@ drops what the emulator still holds). The final pass runs SETTLE_S after that, s
 events and pipeline delay are in; on a run with no next run it exits 2 (#19).
 
 raw-events is read from the beginning (24 h retention) by a background consumer that
-keeps only (device, seq) per run. A final pass waits until it has caught up.
+keeps only (device, seq) per run, and per device the seq it had reached each second.
+A final pass waits until it has caught up.
 """
 import argparse, json, os, re, sys, threading, time, urllib.request
 from itertools import islice
@@ -30,7 +32,7 @@ from psycopg.types.json import Jsonb
 from confluent_kafka import OFFSET_BEGINNING, Consumer, TopicPartition
 from prometheus_client import Gauge, start_http_server
 
-from outcomes import RunEvidence, classify, coverage, unexplained
+from outcomes import Horizon, RunEvidence, classify, coverage, devices_of, unexplained
 
 BOOTSTRAP = os.getenv("KAFKA_BOOTSTRAP", "localhost:29092")
 RAW_TOPIC = os.getenv("RAW_TOPIC", "raw-events")
@@ -63,6 +65,7 @@ class RawSeen:
 
     def __init__(self):
         self.bits, self.lock = {}, threading.Lock()   # (run_id, device) -> bytearray
+        self.horizons = {}                            # run_id -> Horizon
         self.caught_up = threading.Event()
         threading.Thread(target=self._run, daemon=True).start()
 
@@ -77,6 +80,11 @@ class RawSeen:
         with self.lock:
             return RawView({d: bytes(b) for (r, d), b in self.bits.items() if r == run_id})
 
+    def upto(self, run_id, cutoff_ms):
+        """{device: highest seq of the run that reached raw-events before cutoff_ms}."""
+        with self.lock:
+            h = self.horizons.get(run_id)
+            return h.upto(cutoff_ms) if h else {}
 
     def _run(self):
         c = Consumer({"bootstrap.servers": BOOTSTRAP, "group.id": "pulse-reconciliation",
@@ -96,9 +104,13 @@ class RawSeen:
                 headers = {k: (v or b"").decode() for k, v in (m.headers() or [])}
                 found = SEQ.search(m.value() or b"")
                 if found and m.key() and headers.get("source_id") == SOURCE_ID:
+                    run_id, device, seq = (headers.get("run_id"), m.key().decode(errors="replace"),
+                                           int(found.group(1)))
+                    kind, at = m.timestamp()   # the connector's produce time
                     with self.lock:
-                        self._add(headers.get("run_id"), m.key().decode(errors="replace"),
-                                  int(found.group(1)))
+                        self._add(run_id, device, seq)
+                        self.horizons.setdefault(run_id, Horizon(SETTLE_S * 1000)).add(
+                            device, seq, at if kind else int(time.time() * 1000))
             if not ends:
                 self.caught_up.set()
 
@@ -143,9 +155,9 @@ def entries_of(run_id, entries, all_runs):
     return [e for e in entries if start <= ms(e["ts"]) < end]
 
 
-def evidence(db, run_id, raw, entries, final):
+def evidence(db, run_id, raw, entries, final, devices):
     """A RunEvidence for one run, from the database, raw-events and the control record."""
-    ev = RunEvidence(raw=raw.get(run_id))
+    ev = RunEvidence(raw=raw.get(run_id), devices=devices)
     # Streamed from a server-side cursor, and the repeated strings interned: a 30-min
     # soak-200 run is about 300k rows, which would not fit the 256 MB limit as copies.
     with db.cursor(name="stored", withhold=True) as cur:
@@ -167,14 +179,17 @@ def evidence(db, run_id, raw, entries, final):
             "SELECT logged_at, payload FROM ingest_ledger WHERE source_id = %s AND run_id = %s "
             "AND event = 'gap' ORDER BY logged_at", (SOURCE_ID, run_id)):
         down = ms(p.get("evicted_at")) or ms(p.get("disconnected_at")) or 0
-        ev.gaps.append((f"gap@{at.isoformat()}", p.get("missing") or {}, down,
+        gap_id = f"gap@{at.isoformat()}"
+        ev.gaps.append((gap_id, p.get("missing") or {}, down,
                         ms(p.get("reconnected_at")) or 1 << 62))
+        for d, last in (p.get("not_seen_after") or {}).items():
+            ev.unbounded.append((gap_id, d, last))
     open_dropouts = {}
     for e in entries:
         det = e.get("details") or {}
         dev, a = det.get("device_id"), e["anomaly_id"]
         if e["scenario"] == "corrupt" and "seq_replaced" in det:
-            ev.corrupt.append((a, dev, det["seq_replaced"]))
+            ev.corrupt.append((a, dev, det["seq_replaced"], det.get("mode")))
         elif e["scenario"] == "dropout" and "first_missing_seq" in det:
             open_dropouts.setdefault(dev, []).append(len(ev.dropouts))
             ev.dropouts.append((a, dev, det["first_missing_seq"], None))
@@ -188,10 +203,9 @@ def evidence(db, run_id, raw, entries, final):
         elif det.get("event") == "reset_to_normal":
             ev.resets.append(ms(e["ts"]))
     if not final:   # a final pass starts SETTLE_S after the run ended (main)
-        ev.upto = dict(db.execute(
-            "SELECT device_id, max(seq) FROM telemetry WHERE source_id = %s AND run_id = %s "
-            "AND ts < now() - make_interval(secs => %s) GROUP BY device_id",
-            (SOURCE_ID, run_id, SETTLE_S)).fetchall())
+        # From raw-events, not telemetry: while storing stops (F2) the horizon keeps
+        # moving, so what reached Kafka but was not stored counts (dashboards.md).
+        ev.upto = raw.upto(run_id, int((time.time() - SETTLE_S) * 1000))
     return ev
 
 
@@ -222,8 +236,14 @@ def write(db, run_id, entries, outcomes, covered, last):
 def one_pass(db, raw, run_id, final, last):
     """Reconcile one run; returns (expected seqs, unexplained, rows written)."""
     entries = control_record()
-    mine = entries_of(run_id, entries, runs(db))
-    ev = evidence(db, run_id, raw, mine, final)
+    all_runs = runs(db)
+    mine = entries_of(run_id, entries, all_runs)
+    start_ms = dict(all_runs).get(run_id, 0)
+    # The profile entry comes just before the run's start, so it is not in `mine`. In
+    # the run's first SETTLE_S no device is due yet.
+    settled = final or start_ms < (time.time() - SETTLE_S) * 1000
+    devices = devices_of(entries, start_ms) if settled else None
+    ev = evidence(db, run_id, raw, mine, final, devices)
     outcomes = classify(ev)
     n = unexplained(outcomes)
     written = write(db, run_id, mine, outcomes, coverage(ev, outcomes), last)
