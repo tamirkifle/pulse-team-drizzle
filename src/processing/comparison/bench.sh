@@ -357,6 +357,9 @@ correctness() {  # correctness <other aggregate> <its runs>: telemetry_1m agains
     job_running || pipeline_submit   # beside the slice (2 slots); pipeline_up would cancel it
     wait_until "the Flink slice to catch up" 3600 caught_up telemetry_flink
   fi
+  # caught_up passes once one partition is current; a side still reading the others
+  # would be compared with minutes it has not stored yet, so both sides must settle.
+  wait_until "${other%_1m} to settle" 3600 settled "${other%_1m}"
   wait_until "Flink to catch up" 3600 caught_up telemetry
   wait_until "Flink to settle" 3600 settled telemetry
   lo=$(psql "SELECT min(ts) FROM telemetry WHERE run_id IN ($runs)")

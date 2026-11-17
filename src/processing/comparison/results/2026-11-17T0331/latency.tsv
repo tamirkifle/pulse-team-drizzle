@@ -1,0 +1,10 @@
+engine	n	run	rows	p50_s	p95_s	max_s	cpu/mem
+flink-pipeline	1	r-20261117-0332-cf411f	114419	0.363	0.529	0.887	pulse-timescaledb:7%/123MiB pulse-flink-taskmanager:73%/610MiB pulse-flink-jobmanager:2%/370MiB 
+flink-pipeline	2	r-20261117-0343-ea41f8	114395	0.367	0.531	0.860	pulse-timescaledb:7%/187MiB pulse-flink-taskmanager:72%/608MiB pulse-flink-jobmanager:1%/351MiB 
+flink-pipeline	3	r-20261117-0355-05c02b	114458	0.369	0.537	0.876	pulse-timescaledb:8%/197MiB pulse-flink-taskmanager:73%/611MiB pulse-flink-jobmanager:1%/365MiB 
+spark-slice	1	r-20261117-0410-9b36af	113512	0.273	0.412	1.881	pulse-timescaledb:26%/197MiB pulse-flink-jobmanager:2%/406MiB pulse-spark:85%/1719MiB 
+spark-slice	2	r-20261117-0421-fcf793	113313	0.273	0.410	1.426	pulse-timescaledb:27%/194MiB pulse-flink-jobmanager:1%/358MiB pulse-spark:80%/1948MiB 
+spark-slice	3	r-20261117-0433-ef76cc	113674	0.263	0.394	0.739	pulse-timescaledb:26%/235MiB pulse-flink-jobmanager:1%/345MiB pulse-spark:80%/1958MiB 
+flink-slice	1	r-20261117-0444-a223a9	114223	0.172	0.278	0.438	pulse-timescaledb:6%/243MiB pulse-flink-taskmanager:14%/574MiB pulse-flink-jobmanager:1%/389MiB 
+flink-slice	2	r-20261117-0456-028cbd	114391	0.171	0.278	0.422	pulse-timescaledb:6%/239MiB pulse-flink-taskmanager:12%/566MiB pulse-flink-jobmanager:1%/370MiB 
+flink-slice	3	r-20261117-0507-96d97b	114426	0.171	0.278	0.344	pulse-timescaledb:6%/242MiB pulse-flink-taskmanager:12%/577MiB pulse-flink-jobmanager:1%/380MiB 
