@@ -1,6 +1,7 @@
 -- STO-06 (#27): the live view's latest-state query on device_state, against a naive
 -- scan of telemetry that finds each device's newest row (ADR-0003's planned measurement).
--- Both queries return the same thing: one row per device with its latest reading.
+-- Both queries return one row per device with its latest reading: the same rows while
+-- telemetry holds one source (device_state is keyed on source_id and device_id).
 -- Each runs :runs times after 5 warm-up runs, timed inside the database with
 -- clock_timestamp(), so no client, network or Grafana time is included. Read-only:
 -- it writes only to a temporary table.
