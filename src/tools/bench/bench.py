@@ -1,0 +1,310 @@
+#!/usr/bin/env python3
+"""REL-06: the unified bench. One subcommand per kind of benchmarks row.
+
+    make bench ARGS="machine"                         # this machine's block and id
+    make bench ARGS="soak"                            # 30-min soak-200: delay by stage,
+                                                      #   throughput, memory and CPU
+    make bench ARGS="soak --fresh --name before-1"    # the same on a fresh stack (M7 runs)
+    make bench ARGS="stages --run <run_id>"           # delay by stage of a past run
+    make bench ARGS="mem"                             # memory now, against the 3.5 GB target
+
+Every result goes to results/<start>_<kind>[_<name>].json with the machine block
+(machine.py), the git sha and the compose files in use. A machine that is not in
+machines.json stops the run (--allow-unknown-machine for a check you will not cite).
+
+Delay by stage is computed in SQL over `telemetry`, with the formulas of the metrics
+contract (docs/contracts/metrics.md#delay-by-stage): exact per event, and it can be
+recomputed later from the stored run. Replayed rows (origin = dlq_replay) and the
+`sample` source are left out, as on the health view. The window is by event time
+(`ts`), from the end of the warm-up to the end of the soak, read on the database's
+clock, which the emulator shares (both run in the Docker VM).
+
+Needs Python 3.9+, the stdlib and Docker, like the drills.
+"""
+import argparse
+import datetime
+import json
+import os
+import pathlib
+import re
+import statistics
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import machine                                                     # noqa: E402
+from pulse_stack import (ROOT, compose, db_now, job_state, log, psql,  # noqa: E402
+                         start_run, wait_until)
+
+RESULTS = pathlib.Path(__file__).resolve().parent / "results"
+MEM_TARGET_MIB = 3.5 * 1024        # deployment.md#resources: under 3.5 GB, as `make mem` shows it
+SETTLE_S = 15                      # after the window, so its last events are stored
+# docs/contracts/metrics.md#delay-by-stage. Order matters: it is the output order.
+STAGES = (
+    ("ingest", "ingested_at - ts"),
+    ("validate", "validated_at - ingested_at"),
+    ("store", "stored_at - validated_at"),
+    ("end_to_end", "stored_at - ts"),       # M3 adds the live view's refresh (<= 1 s)
+)
+QUANTILES = (0.5, 0.95, 0.99)
+RUN_ID = re.compile(r"^[A-Za-z0-9._:-]+$")
+SIZE = re.compile(r"^\s*([0-9.]+)\s*([KMGT]?i?B)\s*$")
+UNITS = {"B": 1, "kB": 1e3, "KB": 1e3, "MB": 1e6, "GB": 1e9, "TB": 1e12,
+         "KiB": 2**10, "MiB": 2**20, "GiB": 2**30, "TiB": 2**40}
+
+
+# --------------------------------------------------------------- pure parts
+def parse_size(text):
+    """Bytes in a docker stats size ('512MiB', '1.2GiB', '0B')."""
+    m = SIZE.match(text.replace("kB", "KB"))
+    if not m or m.group(2) not in UNITS:
+        raise ValueError(f"not a size: {text!r}")
+    return float(m.group(1)) * UNITS[m.group(2)]
+
+
+def parse_stats_line(line):
+    """One `docker stats --format '{{json .}}'` line -> (name, used MiB, limit MiB, CPU %)."""
+    d = json.loads(line)
+    used, limit = (parse_size(x) for x in d["MemUsage"].split("/"))
+    return d["Name"], used / 2**20, limit / 2**20, float(d["CPUPerc"].rstrip("%") or 0)
+
+
+def stages_sql(run_id, t0=None, t1=None):
+    """One row: rows, devices, first and last ts, then per stage the quantiles and max."""
+    if not RUN_ID.match(run_id):
+        raise ValueError(f"not a run id: {run_id!r}")
+    where = [f"run_id = '{run_id}'", "origin <> 'dlq_replay'", "source_id <> 'sample'"]
+    if t0 is not None:
+        where.append(f"ts >= to_timestamp({float(t0)})")
+    if t1 is not None:
+        where.append(f"ts < to_timestamp({float(t1)})")
+    cols = ["count(*)", "count(DISTINCT device_id)",
+            "extract(epoch FROM min(ts))", "extract(epoch FROM max(ts))"]
+    q = ",".join(str(x) for x in QUANTILES)
+    for _name, expr in STAGES:
+        e = f"extract(epoch FROM {expr})"
+        cols += [f"percentile_cont(ARRAY[{q}]) WITHIN GROUP (ORDER BY {e})", f"max({e})"]
+    return f"SELECT {', '.join(cols)} FROM telemetry WHERE {' AND '.join(where)}"
+
+
+def parse_stages(row, window_s=None):
+    """The stages_sql row -> a result dict. Delays in seconds, rounded to the ms."""
+    rows, devices = int(row[0]), int(row[1])
+    out = {"rows": rows, "devices": devices}
+    if rows == 0:
+        return out
+    first, last = float(row[2]), float(row[3])
+    span = window_s if window_s else max(last - first, 1e-9)
+    out["events_per_s"] = round(rows / span, 1)
+    for i, (name, _) in enumerate(STAGES):
+        qs = [float(x) for x in row[4 + 2 * i].strip("{}").split(",")]
+        stage = {f"p{round(q * 100)}": round(v, 3) for q, v in zip(QUANTILES, qs)}
+        stage["max"] = round(float(row[5 + 2 * i]), 3)
+        out[name] = stage
+    return out
+
+
+def summarize_samples(samples):
+    """docker stats samples [(t, {name: (used, limit, cpu)})] -> per-container and total."""
+    per, totals = {}, []
+    for _t, snap in samples:
+        totals.append(sum(u for u, _l, _c in snap.values()))
+        for name, (used, limit, cpu) in snap.items():
+            p = per.setdefault(name, {"mem_max_mib": 0.0, "limit_mib": limit, "cpu": []})
+            p["mem_max_mib"] = max(p["mem_max_mib"], used)
+            p["cpu"].append(cpu)
+    containers = {name: {"mem_max_mib": round(p["mem_max_mib"], 1), "limit_mib": round(p["limit_mib"]),
+                         "cpu_mean_pct": round(statistics.mean(p["cpu"]), 1),
+                         "cpu_max_pct": round(max(p["cpu"]), 1)}
+                  for name, p in sorted(per.items())}
+    return {"samples": len(samples), "containers": containers,
+            "total_mem_max_mib": round(max(totals), 1) if totals else None,
+            "total_mem_mean_mib": round(statistics.mean(totals), 1) if totals else None,
+            "target_mib": MEM_TARGET_MIB}
+
+
+# --------------------------------------------------------- reading the stack
+def running_containers():
+    """Names of this compose project's running containers."""
+    out = compose("ps", "--status", "running", "--format", "{{.Name}}").stdout
+    return sorted(n for n in out.split() if n)
+
+
+def docker_stats(names):
+    out = subprocess.run(["docker", "stats", "--no-stream", "--format", "{{json .}}", *names],
+                         capture_output=True, text=True, timeout=60, check=True).stdout
+    snap = {}
+    for line in out.splitlines():
+        if line.strip():
+            name, used, limit, cpu = parse_stats_line(line)
+            snap[name] = (used, limit, cpu)
+    return snap
+
+
+def cgroup_peaks(names):
+    """Each container's memory.peak (since it started) and its limit hits. Images with
+    no `cat` are skipped."""
+    out = {}
+    for n in names:
+        r = subprocess.run(["docker", "exec", n, "cat", "/sys/fs/cgroup/memory.peak",
+                            "/sys/fs/cgroup/memory.events"], capture_output=True, text=True, timeout=30)
+        if r.returncode != 0:
+            continue
+        lines = r.stdout.split("\n")
+        ev = dict(line.split() for line in lines[1:] if len(line.split()) == 2)
+        out[n] = {"peak_mib": round(int(lines[0]) / 2**20, 1), "limit_hits": int(ev.get("max", 0)),
+                  "oom_kills": int(ev.get("oom_kill", 0))}
+    return out
+
+
+def stack_info():
+    preload = psql("SHOW shared_preload_libraries")
+    return {"compose_project": os.getenv("COMPOSE_PROJECT_NAME") or "pulse",
+            "compose_files": os.getenv("COMPOSE_FILE") or "docker-compose.yml",
+            "shared_preload_libraries": preload[0][0] if preload else None}
+
+
+def fresh_stack():
+    """`make clean` then `make up`: every measured run starts from empty volumes, so the
+    database size and the Kafka backlog are the same in every run. Only on a compose
+    project of its own: the default one holds the team's working data."""
+    project = os.getenv("COMPOSE_PROJECT_NAME")
+    if not project or project == "pulse":
+        sys.exit("  --fresh deletes every volume of the compose project. Run measured soaks in a\n"
+                 "  project of their own: COMPOSE_PROJECT_NAME=pulse-bench make bench ARGS=\"soak --fresh\"\n"
+                 "  (stop the default stack first: the two share container names and ports)")
+    os.environ.setdefault("BUILDX_NO_DEFAULT_ATTESTATIONS", "1")    # as the Makefile does (#71)
+    log("fresh stack: down -v (every volume of this compose project), then up --build")
+    compose("--profile", "comparison", "down", "-v", timeout=600)
+    compose("up", "-d", "--build", timeout=1800)
+    wait_until("the Flink job to run", lambda: job_state() == "RUNNING", 600, every_s=5)
+
+
+def save(kind, name, started, body):
+    RESULTS.mkdir(exist_ok=True)
+    suffix = f"_{name}" if name else ""
+    path = RESULTS / f"{started:%Y-%m-%dT%H%M}_{kind}{suffix}.json"
+    path.write_text(json.dumps(body, indent=2) + "\n")
+    return path
+
+
+# ------------------------------------------------------------- subcommands
+def cmd_machine(a):
+    f = machine.resolve(allow_unknown=True)
+    print(json.dumps(f, indent=2))
+    return 0 if f["id"] else 1
+
+
+def cmd_stages(a):
+    row = psql(stages_sql(a.run, a.since, a.until))[0]
+    print(json.dumps(parse_stages(row), indent=2))
+    return 0
+
+
+def cmd_mem(a):
+    mach = machine.resolve(allow_unknown=a.allow_unknown_machine)
+    started = datetime.datetime.now(datetime.timezone.utc)
+    names = running_containers()
+    if not names:
+        sys.exit("  nothing is running: make up first")
+    mem = summarize_samples([(time.time(), docker_stats(names))])
+    mem["cgroup"] = cgroup_peaks(names)
+    body = {"kind": "mem", "started": started.isoformat(timespec="seconds"), "machine": mach,
+            "stack": stack_info(), "mem": mem}
+    print_mem(mem)
+    if a.save:
+        print(f"  results              {save('mem', a.name, started, body).relative_to(ROOT)}")
+    return 0
+
+
+def cmd_soak(a):
+    mach = machine.resolve(allow_unknown=a.allow_unknown_machine)
+    started = datetime.datetime.now(datetime.timezone.utc)
+    print(f"soak {a.profile}, {a.minutes:g} min, on {mach['id'] or 'an unknown machine'}")
+    if a.fresh:
+        fresh_stack()
+    run_id = start_run(a.profile, a.warmup_s)
+    names = running_containers()
+    t0 = db_now()
+    log(f"window opens: {a.minutes:g} min, a docker stats sample every {a.sample_s:g} s")
+    samples, end = [], time.monotonic() + a.minutes * 60
+    while time.monotonic() < end:
+        tick = time.monotonic()
+        samples.append((time.time(), docker_stats(names)))
+        if len(samples) % max(1, int(300 / a.sample_s)) == 0:
+            log(f"{len(samples)} samples, {(end - time.monotonic()) / 60:.1f} min to go")
+        time.sleep(max(0.0, a.sample_s - (time.monotonic() - tick)))
+    t1 = db_now()
+    log(f"window closed; waiting {SETTLE_S} s for its last events to be stored")
+    time.sleep(SETTLE_S)
+
+    stages = parse_stages(psql(stages_sql(run_id, t0, t1))[0], window_s=t1 - t0)
+    mem = summarize_samples(samples)
+    mem["cgroup"] = cgroup_peaks(names)
+    body = {"kind": "soak", "name": a.name, "profile": a.profile, "minutes": a.minutes,
+            "warmup_s": a.warmup_s, "fresh": a.fresh, "started": started.isoformat(timespec="seconds"),
+            "machine": mach, "stack": stack_info(), "run_id": run_id,
+            "window": {"from": round(t0, 3), "to": round(t1, 3), "s": round(t1 - t0, 1)},
+            "stages": stages, "mem": mem}
+    path = save("soak", a.name, started, body)
+    print_soak(body)
+    print(f"  results              {path.relative_to(ROOT)}")
+    return 0 if stages["rows"] else 1
+
+
+def print_mem(mem):
+    for name, c in mem["containers"].items():
+        peak = mem.get("cgroup", {}).get(name)
+        extra = f"  cgroup peak {peak['peak_mib']:>7.1f}, {peak['limit_hits']} limit hits" if peak else ""
+        print(f"  {name:<26} {c['mem_max_mib']:>7.1f} / {c['limit_mib']:>5} MiB  "
+              f"CPU mean {c['cpu_mean_pct']:>5.1f} %{extra}")
+    print(f"  total                      {mem['total_mem_max_mib']:>7.1f} MiB "
+          f"(target under {mem['target_mib']:.0f} MiB)")
+
+
+def print_soak(body):
+    s = body["stages"]
+    print(f"\nsoak {body['profile']} on {body['machine']['id']}: run {body['run_id']}, "
+          f"{s['rows']:,} rows from {s['devices']} devices over {body['window']['s']:.0f} s, "
+          f"{s.get('events_per_s', 0)} ev/s")
+    for name, _ in STAGES:
+        if name in s:
+            v = s[name]
+            print(f"  {name:<11} p50 {v['p50']:>7.3f}  p95 {v['p95']:>7.3f}  p99 {v['p99']:>7.3f}  "
+                  f"max {v['max']:>7.3f} s")
+    print_mem(body["mem"])
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("machine", help="print this machine's block and id")
+
+    s = sub.add_parser("soak", help="a timed soak: delay by stage, throughput, memory, CPU")
+    s.add_argument("--profile", default="soak-200")
+    s.add_argument("--minutes", type=float, default=30)
+    s.add_argument("--warmup-s", type=float, default=60)
+    s.add_argument("--sample-s", type=float, default=10, help="docker stats interval")
+    s.add_argument("--name", default="", help="a label for the result file (baseline, before-1, ...)")
+    s.add_argument("--fresh", action="store_true",
+                   help="down -v and up --build first: DELETES this compose project's volumes")
+
+    g = sub.add_parser("stages", help="delay by stage of a stored run")
+    g.add_argument("--run", required=True)
+    g.add_argument("--since", type=float, help="event-time window start, Unix seconds")
+    g.add_argument("--until", type=float, help="event-time window end, Unix seconds")
+
+    m = sub.add_parser("mem", help="memory of the running stack now")
+    m.add_argument("--save", action="store_true", help="write a result file")
+    m.add_argument("--name", default="")
+
+    for p in (s, m):
+        p.add_argument("--allow-unknown-machine", action="store_true",
+                       help="run on a machine that is not in machines.json (not for cited rows)")
+    a = ap.parse_args(argv)
+    return {"machine": cmd_machine, "soak": cmd_soak, "stages": cmd_stages, "mem": cmd_mem}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

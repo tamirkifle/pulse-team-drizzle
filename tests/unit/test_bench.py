@@ -1,0 +1,107 @@
+"""REL-06: the pure parts of the unified bench (src/tools/bench/)."""
+import json, pathlib, re, sys
+
+import pytest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+from conftest import ROOT, load
+
+BENCH = ROOT / "src" / "tools" / "bench"
+machine = load(BENCH / "machine.py", "machine")
+bench = load(BENCH / "bench.py", "bench")
+
+
+def facts(host="laptop.local", cpus=6, mem=6_212_349_952):
+    return {"host": host, "docker": {"cpus": cpus, "mem_bytes": mem}}
+
+
+MACHINES = [{"id": "M-x", "host": "laptop.local", "docker_cpus": 6, "docker_mem_bytes": 6_212_349_952}]
+
+
+def test_machine_matches_on_host_and_docker_vm():
+    assert machine.machine_id(facts(), MACHINES) == "M-x"
+
+
+def test_a_resized_docker_vm_is_another_machine():
+    """Same laptop, Docker Desktop given more memory: its numbers are not comparable."""
+    assert machine.machine_id(facts(mem=8 * 2**30), MACHINES) is None
+    assert machine.machine_id(facts(cpus=8), MACHINES) is None
+    assert machine.machine_id(facts(host="other.local"), MACHINES) is None
+
+
+def test_no_docker_matches_nothing():
+    assert machine.machine_id({"host": "laptop.local", "docker": None}, MACHINES) is None
+
+
+def test_every_known_machine_has_a_benchmarks_row():
+    """machines.json ids must be machine rows in docs/benchmarks.md, so a result's id
+    always leads to its hardware."""
+    rows = set(re.findall(r"^\| (M[-\w]*) \|", (ROOT / "docs" / "benchmarks.md").read_text(), re.M))
+    known = {m["id"] for m in machine.load_machines()}
+    assert known and known <= rows, known - rows
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("0B", 0), ("512MiB", 512 * 2**20), ("1.5GiB", 1.5 * 2**30), ("12.3kB", 12_300), ("2MB", 2e6),
+])
+def test_docker_stats_sizes(text, expected):
+    assert bench.parse_size(text) == pytest.approx(expected)
+
+
+def test_a_size_with_no_unit_fails():
+    with pytest.raises(ValueError):
+        bench.parse_size("512")
+
+
+def test_docker_stats_line():
+    line = json.dumps({"Name": "pulse-kafka", "MemUsage": "431.2MiB / 1GiB", "CPUPerc": "12.50%"})
+    assert bench.parse_stats_line(line) == ("pulse-kafka", pytest.approx(431.2), 1024, 12.5)
+
+
+def test_stages_sql_follows_the_metrics_contract_and_skips_replays():
+    sql = bench.stages_sql("run-1", 100.0, 200.0)
+    for expr in ("ingested_at - ts", "validated_at - ingested_at", "stored_at - validated_at",
+                 "stored_at - ts"):
+        assert expr in sql
+    assert "origin <> 'dlq_replay'" in sql and "source_id <> 'sample'" in sql
+    assert "ts >= to_timestamp(100.0)" in sql and "ts < to_timestamp(200.0)" in sql
+
+
+def test_stages_sql_refuses_a_quoted_run_id():
+    with pytest.raises(ValueError):
+        bench.stages_sql("x' OR '1'='1")
+
+
+def stage_row(rows="1800", devices="10"):
+    return [rows, devices, "1000", "1180",
+            "{0.004,0.006,0.009}", "0.05",       # ingest
+            "{0.002,0.010,0.020}", "0.5",        # validate
+            "{0.150,0.360,0.500}", "1.2",        # store
+            "{0.160,0.380,0.530}", "1.3"]        # end to end
+
+
+def test_parse_stages():
+    out = bench.parse_stages(stage_row(), window_s=12)
+    assert out["rows"] == 1800 and out["devices"] == 10
+    assert out["events_per_s"] == 150.0                     # rows over the window, not over ts
+    assert out["store"] == {"p50": 0.15, "p95": 0.36, "p99": 0.5, "max": 1.2}
+    assert list(out)[-4:] == ["ingest", "validate", "store", "end_to_end"]
+
+
+def test_parse_stages_with_no_window_uses_the_ts_span():
+    assert bench.parse_stages(stage_row())["events_per_s"] == 10.0     # 1800 rows over 180 s
+
+
+def test_parse_stages_of_an_empty_run():
+    assert bench.parse_stages(["0", "0", "", ""] + [""] * 8) == {"rows": 0, "devices": 0}
+
+
+def test_memory_total_is_the_worst_sample_not_the_sum_of_peaks():
+    """Containers peak at different times; the target is about what runs at once."""
+    samples = [(0, {"a": (100.0, 256, 10.0), "b": (50.0, 256, 0.0)}),
+               (1, {"a": (60.0, 256, 30.0), "b": (120.0, 256, 2.0)})]
+    out = bench.summarize_samples(samples)
+    assert out["total_mem_max_mib"] == 180.0                # not 100 + 120
+    assert out["containers"]["a"] == {"mem_max_mib": 100.0, "limit_mib": 256,
+                                      "cpu_mean_pct": 20.0, "cpu_max_pct": 30.0}
+    assert out["target_mib"] == 3584
