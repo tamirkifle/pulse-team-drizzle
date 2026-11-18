@@ -157,3 +157,8 @@ def test_counter_rates_are_per_second_over_the_window():
 def test_parse_db_counters():
     row = [["1", "0", "300000", "2", "900000", "40", "123456789", "50", "49"]]
     assert bench.parse_db_counters(row)["wal_bytes"] == 123456789
+
+
+def test_job_settings_keep_only_the_job_knobs():
+    env = ["PATH=/usr/bin", "FLUSH_MS=200", "KAFKA_BOOTSTRAP=kafka:9092", "JAVA_OPTS=-Da=b=c"]
+    assert bench.parse_job_settings(env) == {"FLUSH_MS": "200"}

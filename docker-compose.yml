@@ -417,6 +417,7 @@ services:
       flink-jobmanager: { condition: service_healthy }
     environment:
       KAFKA_BOOTSTRAP: kafka:9092
+      FLUSH_MS: ${FLUSH_MS:-50}                  # the JDBC sinks' time flush (REL-07)
     volumes:
       - ./src/processing:/opt/pulse/processing:ro
     networks: [pulse]
@@ -439,6 +440,7 @@ services:
       FLINK_JOB: ${FLINK_JOB-job/thin_slice.py}
       FLINK_JOB_NAME: prc-02-thin-slice          # env.execute() name in thin_slice.py
       KAFKA_BOOTSTRAP: kafka:9092
+      FLUSH_MS: ${FLUSH_MS:-50}                  # the JDBC sinks' time flush (REL-07)
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pulse}
     volumes:
       - ./infra/flink/submit-job.sh:/submit-job.sh:ro

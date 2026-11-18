@@ -72,6 +72,11 @@ updated, WAL records, bytes, writes and syncs. It counts every client, not only 
 Flink sinks, so compare it between runs of the same stack. The sinks' flush interval
 (`FLUSH_MS`) shows here: the same rows in more, smaller commits.
 
+**The Flink job's settings** (`stack.flink_job`): `FLUSH_MS`, `BATCH_ROWS`,
+`CHECKPOINT_MS` and `PY_BUNDLE_MS` as Compose passed them to `flink-job`, so a result
+says which value it ran with (`FLUSH_MS=200 make bench ARGS="soak --fresh"` for the
+old flush). A setting that is not listed ran at its default in `thin_slice.py`.
+
 **The machine.** A machine that is not in `machines.json` stops `soak` and `mem`,
 so no result is filed under the wrong machine. Add it there and as a row in
 [benchmarks](../../../docs/benchmarks.md#machines). The same laptop with a resized

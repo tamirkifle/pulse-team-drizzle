@@ -71,6 +71,10 @@ DB_COUNTERS = ("xact_commit", "xact_rollback", "tup_inserted", "tup_updated",
 DB_COUNTERS_SQL = ("SELECT d.xact_commit, d.xact_rollback, d.tup_inserted, d.tup_updated, "
                    "w.wal_records, w.wal_fpi, w.wal_bytes, w.wal_write, w.wal_sync "
                    "FROM pg_stat_database d, pg_stat_wal w WHERE d.datname = 'pulse'")
+# The Flink job's settings that a soak can be run with (thin_slice.py), as Compose
+# passed them to the container that submitted it. A setting not listed ran at its default.
+JOB_SETTINGS = ("FLUSH_MS", "BATCH_ROWS", "CHECKPOINT_MS", "PY_BUNDLE_MS")
+JOB_CONTAINER = "pulse-flink-job"
 FRAME_LINE = re.compile(r":\d+\)$")
 RUN_ID = re.compile(r"^[A-Za-z0-9._:-]+$")
 SIZE = re.compile(r"^\s*([0-9.]+)\s*([KMGT]?i?B)\s*$")
@@ -185,6 +189,12 @@ def parse_db_counters(rows):
     return dict(zip(DB_COUNTERS, (int(v) for v in rows[0])))
 
 
+def parse_job_settings(env):
+    """JOB_SETTINGS from a container's env list (["KEY=value", ...])."""
+    pairs = dict(e.split("=", 1) for e in env if "=" in e)
+    return {k: pairs[k] for k in JOB_SETTINGS if k in pairs}
+
+
 def flink_task_name(name):
     """Prometheus spells the chain with '_' for every punctuation mark; keep it short."""
     return re.sub(r"_+", " ", name).strip()
@@ -272,11 +282,18 @@ def pyspy_finish(procs, outdir):
     return out
 
 
+def job_settings():
+    r = subprocess.run(["docker", "inspect", "-f", "{{json .Config.Env}}", JOB_CONTAINER],
+                       capture_output=True, text=True, timeout=30)
+    return parse_job_settings(json.loads(r.stdout)) if r.returncode == 0 else None
+
+
 def stack_info():
     preload = psql("SHOW shared_preload_libraries")
     return {"compose_project": os.getenv("COMPOSE_PROJECT_NAME") or "pulse",
             "compose_files": os.getenv("COMPOSE_FILE") or "docker-compose.yml",
-            "shared_preload_libraries": preload[0][0] if preload else None}
+            "shared_preload_libraries": preload[0][0] if preload else None,
+            "flink_job": job_settings()}
 
 
 def fresh_stack():
@@ -410,6 +427,9 @@ def print_soak(body):
             print(f"  {name:<11} p50 {v['p50']:>7.3f}  p95 {v['p95']:>7.3f}  p99 {v['p99']:>7.3f}  "
                   f"max {v['max']:>7.3f} s")
     print_mem(body["mem"])
+    job = body.get("stack", {}).get("flink_job")
+    if job is not None:
+        print(f"  flink job            {', '.join(f'{k}={v}' for k, v in job.items()) or 'defaults'}")
     db = body.get("db")
     if db:
         print(f"  db per s             {db['xact_commit']['per_s']:,.1f} commits, "
