@@ -1,0 +1,6 @@
+{
+  "_comment": "One entry per row of docs/benchmarks.md#machines that the bench can recognise. A resized Docker VM is a new machine.",
+  "machines": [
+    {"id": "M-tamir", "host": "Tamirs-MacBook-Pro-3.local", "docker_cpus": 6, "docker_mem_bytes": 6212349952}
+  ]
+}

@@ -66,6 +66,9 @@ only adds lineage.
 | `detected_at` | string (timestamp) | UTC | no | Flink | `quality_events` table | An event time, never the wall clock: the `ts` of the event the row is about, or for `gap_pending` the `ts` of the event that revealed the gap ([database](database.md#quality_events)) |
 | `outcome` | string | — | no | reconciliation | `reconciliation` table | One of the outcomes in [Values](#values) |
 | `evidence` | string | — | yes | reconciliation | `reconciliation` table | What proved the outcome, for example a `dlq_id`, a ledger `gap`, or a control-record entry |
+| `finalized_at` | timestamp | — | no | reconciliation | `reconciliation_final` table | When a run's final pass finished |
+| `expected` | integer | seqs | no | reconciliation | `reconciliation_final` table | Expected seqs the final pass counted |
+| `unaccounted` | integer | seqs | no | reconciliation | `reconciliation_final` table | `pipeline_loss` plus `unexplained`; 0 passes M1 |
 | `bucket` | string (timestamp) | UTC | no | database | `telemetry_1m` | Start of the 1-minute bucket, by `ts` |
 | `avg_heart_rate_bpm` | number | beats/min | no | database | `telemetry_1m` | Mean `heart_rate_bpm` in the bucket |
 | `min_heart_rate_bpm` | number | beats/min | no | database | `telemetry_1m` | Minimum in the bucket |
