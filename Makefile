@@ -59,6 +59,10 @@ dlq-replay:      ## replay DLQ rows (ADR-0009): make dlq-replay ARGS="--run <run
 	@test -n "$(ARGS)" || { echo "  usage: make dlq-replay ARGS=\"--run <run_id> [--reason CODE] [--since TS] [--until TS] [--retry] [--dry-run]\""; exit 1; }
 	$(COMPOSE) run --rm pulsectl dlq replay $(ARGS)
 
+recon-final:     ## PRC-05: final reconciliation pass for a run: make recon-final RUN=<run_id> (after the next run_started; exit 1 if any unexplained, 2 if the run has not ended)
+	@test -n "$(RUN)" || { echo "  usage: make recon-final RUN=<run_id>"; exit 1; }
+	$(COMPOSE) run --rm --no-deps reconciliation python -u reconcile.py --run $(RUN) --final
+
 preflight:       ## RULE 3 - confirm no stale process is holding our ports
 	@for p in $${EMULATOR_DATA_PORT:-9000} $${EMULATOR_CONTROL_PORT:-9001} $${KAFKA_PORT:-29092} \
 	         $${CONSOLE_PORT:-8080} $${FLINK_UI_PORT:-8082} $${TIMESCALEDB_PORT:-5432} \
@@ -110,4 +114,4 @@ f2:              ## REL-04: F2 Flink TaskManager killed, timed (RUNS=3, PROFILE=
 config:          ## validate docker-compose.yml
 	$(COMPOSE) config -q && echo "  docker-compose.yml is valid"
 
-.PHONY: help up tools comparison comparison-drop down clean logs topics tail-raw counts reset dlq-replay preflight mem ports targets psql db-reset flink-run flink-jobs f1 f2 config
+.PHONY: help up tools comparison comparison-drop down clean logs topics tail-raw counts reset dlq-replay preflight mem ports targets psql db-reset flink-run flink-jobs f1 f2 config recon-final
