@@ -1,11 +1,11 @@
 -- STO-01 smoke check: inserts a few sample rows, runs the contract's example
 -- queries and the two write guards, then ROLLS BACK. It leaves no data behind.
--- Its rows use source_id 'sample' and devices pulse-dev-9xx, so they never mix with
--- a running pipeline's rows (emu-1). Every check stops the script with an error if
+-- Its rows use a source of their own, source_id 'smoke', so they never mix with a
+-- running pipeline's rows (emu-1) or with rows the sample_*.sql checks keep ('sample'). Every check stops the script with an error if
 -- it fails: a passing run ends with "Smoke check passed" and exit code 0.
 -- Run: docker exec -i pulse-timescaledb psql -U pulse -d pulse < src/storage-serving/timescaledb/checks/smoke.sql
 \set ON_ERROR_STOP on
-\set src 'sample'
+\set src 'smoke'
 \set run_id 'smoke-run'
 
 BEGIN;
