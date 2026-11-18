@@ -49,6 +49,17 @@ make bench ARGS="soak --fresh --profile-tools --name baseline"
 py-spy adds load, so the runs that measure a before/after pair leave
 `--profile-tools` off but keep the override on both sides.
 
+**What a shorter flush costs** (`flushcost.sh`, REL-07-flushcost): with only TimescaleDB
+up, W writers each store `soak-200`'s rate in commits the size a flush interval
+gives (33 rows at 200 ms, 8 at 50 ms), one round trip per commit, and the script
+records the database's CPU, commits and WAL syncs per point. `WRITERS` picks the
+points; `max_connections` (25 here) caps W.
+
+```bash
+COMPOSE_PROJECT_NAME=pulse-bench docker compose up -d --wait timescaledb
+WRITERS="1 3 12 20" src/tools/bench/flushcost.sh 60
+```
+
 ## How it measures
 
 **Delay by stage** uses the formulas of the
