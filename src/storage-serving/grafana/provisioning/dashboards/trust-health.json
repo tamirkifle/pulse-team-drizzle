@@ -108,10 +108,10 @@
       "id": 2,
       "type": "stat",
       "title": "Unaccounted",
-      "description": "Must be 0. Updated every 60 s by reconciliation, final at run end. Shows stale when the last pass is older than 120 s or the series is missing, so a stopped job cannot show a false 0 (L-recon-live).",
+      "description": "Must be 0. Follows the Run filter: pipeline_loss plus unexplained seqs in reconciliation for the run. For the current run it is updated every 60 s and shows stale when the last pass is older than 120 s, so a stopped job cannot show a false 0 (L-recon-live). A finished run shows its last pass, the final count once make recon-final has run. A run reconciliation never checked shows not reconciled.",
       "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
+        "type": "datasource",
+        "uid": "-- Mixed --"
       },
       "gridPos": {
         "x": 6,
@@ -122,15 +122,48 @@
       "targets": [
         {
           "refId": "A",
+          "hide": true,
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "(pulse_reconciliation_unexplained and on() (time() - pulse_reconciliation_last_pass_timestamp_seconds <= 120)) or on() vector(-1)",
-          "legendFormat": "__auto",
+          "instant": true,
           "range": false,
-          "instant": true
+          "expr": "(time() - pulse_reconciliation_last_pass_timestamp_seconds <= bool 120) or on() vector(0)"
+        },
+        {
+          "refId": "B",
+          "hide": true,
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "timescaledb"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT CASE WHEN count(*) = 0 THEN -2\n            ELSE count(*) FILTER (WHERE outcome IN ('unexplained', 'pipeline_loss')) END::float AS value\nFROM reconciliation WHERE run_id = '$run'"
+        },
+        {
+          "refId": "C",
+          "hide": true,
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "timescaledb"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT (coalesce((SELECT run_id FROM ingest_ledger WHERE event = 'run_started'\n                   ORDER BY logged_at DESC LIMIT 1) = '$run', false))::int::float AS value"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "type": "math",
+          "expression": "$B - ($C * (1 - $A)) * ($B + 1)"
         }
       ],
       "fieldConfig": {
@@ -158,6 +191,10 @@
               "options": {
                 "-1": {
                   "text": "stale",
+                  "color": "#8e8e8e"
+                },
+                "-2": {
+                  "text": "not reconciled",
                   "color": "#8e8e8e"
                 }
               }
