@@ -8,12 +8,14 @@
 #                   (flink_slice.py into telemetry_flink, telemetry_flink_1m computes it)
 # The method was agreed on #20 and is decision row L-comparison-late.
 #
-#   make comparison-bench                          all three engines, 3 runs of each test
-#   ENGINES="spark-slice flink-slice" make comparison-bench    a subset
-#   RUNS=1 MEASURE_S=60 BACKLOG_S=60 make comparison-bench    a quick check
+#   COMPOSE_PROJECT_NAME=pulse-bench make comparison-bench    all three engines, 3 runs of each test
+#   ... ENGINES="spark-slice flink-slice" make comparison-bench a subset
+#   ... RUNS=1 MEASURE_S=60 BACKLOG_S=60 make comparison-bench a quick check
 #
-# Run it on the core stack (`make up`); it starts and stops Spark and the Flink
-# TaskManager itself. Only one engine runs at a time (risk R5).
+# It runs in a compose project of its own and starts it from empty volumes (down -v,
+# then up --build), so it refuses the default project, which holds the team's data;
+# bring the default stack down first (`docker compose down`). It starts and stops
+# Spark and the Flink TaskManager itself. Only one engine runs at a time (risk R5).
 #
 # Delay (per engine, RUNS times): the other engine is stopped, this one has caught
 #   up, a fresh run starts (POST /reset, `pulsectl run start`), WARMUP_S passes, and
@@ -395,17 +397,49 @@ cleanup() {
   exit "$code"
 }
 
-# ------------------------------------------------------------------ main
-for svc in emulator kafka timescaledb flink-jobmanager flink-taskmanager; do
-  [ -n "$($COMPOSE ps -q --status running "$svc")" ] || die "$svc is not running: make up first"
-done
-job_running || die "the Flink job $FLINK_JOB_NAME is not RUNNING: make up first"
+machine_block() {  # the machine as make bench records it (src/tools/bench/machine.py), read here
+  local host cpus mem engine id emu
+  host=$(hostname)
+  cpus=$(docker info --format '{{.NCPU}}'); mem=$(docker info --format '{{.MemTotal}}')
+  engine=$(docker version --format '{{.Server.Version}}')
+  # machines.json: one machine per line; the id is the one whose host and Docker VM match
+  id=$(grep -F "\"host\": \"$host\"" src/tools/bench/machines.json \
+       | grep -F "\"docker_cpus\": $cpus," | grep -F "\"docker_mem_bytes\": $mem}" \
+       | sed 's/.*"id": "\([^"]*\)".*/\1/' | head -1)
+  # the committed file, as CI checks it (a Windows checkout has CRLF line ends)
+  emu=$(git show HEAD:emulator/emulator.py | sha256sum | cut -c1-64)
+  echo "${id:-unknown (not in src/tools/bench/machines.json)}; host $host; Docker engine $engine, VM $cpus CPU, $mem bytes; emulator sha256 $emu"
+}
+flush_ms() {      # the JDBC sinks' flush interval: the compose setting, else the jobs' default
+  local v
+  v=$($COMPOSE config 2>/dev/null | sed -n 's/^ *FLUSH_MS: *"\{0,1\}\([0-9]*\)"\{0,1\}$/\1/p' | head -1)
+  echo "${v:-200 (not set in compose: the default in thin_slice.py)}"
+}
 
+# ------------------------------------------------------------------ main
 has() { case " $2 " in *" $1 "*) return 0 ;; esac; return 1; }   # has <word> <list>
 for engine in $ENGINES; do
   has "$engine" "flink-pipeline spark-slice flink-slice" \
     || die "unknown engine '$engine' in ENGINES: use flink-pipeline, spark-slice, flink-slice"
 done
+
+# Every comparison starts from empty volumes, as make bench --fresh does (REL-06): the
+# same database size and Kafka backlog each time, and nothing to TRUNCATE. down -v
+# deletes every volume of the compose project, so the default one, which holds the
+# team's working data, is refused.
+PROJECT=${COMPOSE_PROJECT_NAME:-pulse}
+[ "$PROJECT" != pulse ] || die "bench.sh deletes every volume of its compose project, so it refuses the
+  default one (the team's working data). Run it in a project of its own:
+    docker compose down          # the default stack; its volumes stay
+    COMPOSE_PROJECT_NAME=pulse-bench make comparison-bench
+  The two projects share container names and ports, so only one runs at a time."
+log "fresh stack in compose project $PROJECT: down -v (every volume of it), then up --build"
+export BUILDX_NO_DEFAULT_ATTESTATIONS=1   # as the Makefile and make bench do (#71); without it the build can fail
+$COMPOSE --profile comparison down -v >/dev/null 2>&1 || die "docker compose down -v failed"
+up_log=$($COMPOSE up -d --build 2>&1) \
+  || die "docker compose up failed (is the default stack down?):
+$(printf '%s\n' "$up_log" | grep -v -E '^ *#|Built|Building' | tail -5)"
+wait_until "the Flink job to run" 600 job_running
 
 mkdir -p "$OUT"
 printf 'engine\tn\trun\trows\tp50_s\tp95_s\tmax_s\tcpu/mem\n' >"$OUT/latency.tsv"
@@ -416,7 +450,9 @@ printf 'run\tagainst\tpipeline_minutes\tother_minutes\tone_side_only\tdiffer\n' 
   echo "date        $(date -u +%FT%TZ)"
   echo "commit      $(git rev-parse --short HEAD) $(git diff --quiet || echo '(dirty)')"
   echo "profile     $PROFILE; runs $RUNS; warm-up ${WARMUP_S} s; window ${MEASURE_S} s; backlog ${BACKLOG_S} s; Spark max offsets ${SPARK_MAX_OFFSETS}"
-  echo "docker      $(docker version --format '{{.Server.Version}}') ($(docker info --format '{{.NCPU}} CPU, {{.MemTotal}} bytes'))"
+  echo "machine     $(machine_block)"
+  echo "project     $PROJECT, started fresh (down -v, then up --build)"
+  echo "flush_ms    $(flush_ms)"
 } >"$OUT/meta.txt"
 log "results in $OUT"
 

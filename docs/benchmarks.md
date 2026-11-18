@@ -128,7 +128,7 @@ Runs on other laptops get rows of their own, with their own machine id.
 | M3 baseline | 31 s behind | T03, T21 | `baseline-probe --slow-reader` | planned (signed-off baseline) |
 | M4 / NFR4 | 2 of 2 detected in ≤ 2 min, recovered | REL-04-F1, REL-04-F2 | `make f1`, `make f2` | re-run with the machine block planned |
 | M5 / NFR5 | setup ≤ 30 min | X-05 (#41) | timed by hand | measured (not a bench row) |
-| M6 | engine comparison | PRC-06-lat, PRC-06-tput | `src/processing/engine-comparison/` | PRC-06 |
+| M6 | engine comparison | PRC-06-pipe-lat, PRC-06-pipe-tput, PRC-06-pipe-ok (M-yiting-2) | `COMPOSE_PROJECT_NAME=pulse-bench make comparison-bench` | measured; rerun on the demo laptop planned |
 | M7 | before and after | none | `bench soak --fresh`, 3 runs each | REL-07 |
 | NFR6 | ≈143 ev/s at `soak-200` | T01, REL-06-soak | `bench soak` (`events_per_s`) | measured |
 | ADR-0008 | stack under 3.5 GB | REL-03-mem, REL-06-soak | `bench soak`, `bench mem` | measured |
