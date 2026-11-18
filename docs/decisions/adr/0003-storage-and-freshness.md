@@ -52,9 +52,9 @@ live view ([requirements](../../requirements.md#metrics)). Three facts bear on i
   and replays in the same database that serves the views.
 - `device_state` must ignore out-of-order events. Its upsert only applies when the
   new `ts` is later than the stored one.
-- The latest-state choice rests on reasoning, not yet on a measurement on our
-  laptops. A measurement is planned: a naive scan against `device_state`
-  ([benchmarks](../../benchmarks.md#planned-re-measurements)).
+- The latest-state choice is measured: with 4.7 M `telemetry` rows, the live view's
+  query on `device_state` takes 0.38 ms at p95, against 101 ms for a naive scan of
+  `telemetry`, about 300 times slower ([STO-06-scan](../../benchmarks.md#tests)).
 - History is kept as a 1-minute rollup, so the history question never scans raw
   rows.
 

@@ -1,6 +1,6 @@
 # Contract: raw-events
 
-**Version:** v1.3 · 2026-11-07: the headers of a replayed line (ING-06, [L-replay](../decisions/log.md)). v1.2 · 2026-11-02: the run is also checked after every reconnect, `cause = reconnect_check` (ING-03, [L-ledger-gaps](../decisions/log.md)). v1.1 · 2026-11-01: the connector finds runs in the stream and mints `run_id` (ING-09, [L-runs-detected](../decisions/log.md)). v1 settled by Chih-Liang Wang (2026-10-20), reviewed by Processing in X-02 (#38)
+**Version:** v1.4 · 2026-11-16: a device not heard in a run started by `reconnect_check` joins the next run (#94). v1.3 · 2026-11-07: the headers of a replayed line (ING-06, [L-replay](../decisions/log.md)). v1.2 · 2026-11-02: the run is also checked after every reconnect, `cause = reconnect_check` (ING-03, [L-ledger-gaps](../decisions/log.md)). v1.1 · 2026-11-01: the connector finds runs in the stream and mints `run_id` (ING-09, [L-runs-detected](../decisions/log.md)). v1 settled by Chih-Liang Wang (2026-10-20), reviewed by Processing in X-02 (#38)
 **Producer:** Ingestion (connector; DLQ replay is a second producer) · **Consumer:** Ingestion (validator)
 **Decided by:** [ADR-0001](../decisions/adr/0001-ingest-boundary.md), [ADR-0005](../decisions/adr/0005-event-log.md), [L-keys](../decisions/log.md) (Draft)
 
@@ -121,6 +121,7 @@ JSON parse) and decides each line's run per device, in this order:
 | A device seen for the first time | The newest run |
 | No readable `seq` or `ts` (a `seq` must be an integer followed by `,` or `}`, so a line cut inside its `seq` is unreadable; a `ts` must match the schema's pattern) | The device's current run |
 | `ts` older than the device's reset line, `seq` at or above the reset line's | The device's previous run: an old-run straggler |
+| The device's first line since a `reconnect_check`, a later run has started since, and `ts` at or after that run's first line | The newest run. The device was not heard in the `reconnect_check` run (see [After every reconnect](#runs)), so it shows no reset line. |
 | `seq` at or below the highest `seq` seen for the device **and** `ts` newer than the newest `ts` seen for it (only a line whose `ts` is at or after the newest raises them, so a late event or an old-run straggler changes neither) | **A reset.** The device was on the newest run: the connector mints a new run and writes `run_started`. It was on an older run: it joins the newest. |
 | Anything else | The device's current run |
 
@@ -144,13 +145,20 @@ JSON parse) and decides each line's run per device, in this order:
   away, because a device whose new `seq` already passed its old one shows no reset
   line. A new emulator process (`events_emitted` fell) or a `profile` entry newer than
   the run's `first_ts` moves every device to a new run at once, with
-  `cause = reconnect_check`.
+  `cause = reconnect_check`. A device not heard in that run (the new profile has
+  fewer devices, or the device is in a dropout) joins the newest run on its next
+  line, if a later run has started by then.
 
 **Limits.**
 
 - A device that is silent (a dropout) across a profile change, in a run so short
   that its new-run `seq` passes its old one before it is heard again, is not seen to
   reset.
+- After a `reconnect_check`, a device not yet heard in that run whose first line
+  of a later run arrives before any heard device resets stays in the
+  `reconnect_check` run for that whole later run. It needs a second profile change
+  within about one pass of the reconnect, or every device of that run silent at
+  once (each pass sends devices in id order).
 - Stragglers are kept for the previous run only. Late events arrive within 10 s
   ([emulator behaviour](../emulator-behaviour.md)), so this needs two profile
   changes within 10 s to matter.

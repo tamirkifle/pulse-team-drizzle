@@ -23,6 +23,7 @@ TimescaleDB stores the pipeline's data; Grafana shows it. Contracts:
   | `sample_run.sql` | The history dashboard, with a 30-minute sample run |
   | `sample_trust.sql` | The DLQ and source connection panels |
   | `late_history.sql` | Late events and replays land in the right history minute |
+  | `bench_device_state.sql` | Benchmark: `device_state` against a naive scan of `telemetry` (STO-06, read-only) |
 
   Sample rows use `source_id = 'sample'`; each file says how to remove them.
 
