@@ -1,7 +1,7 @@
 # Contract: database
 
-**Version:** v1.3 · 2026-11-07 (DLQ by reason counts a replayed line once; replay sets `replayed_at` after delivery, [L-replay](../decisions/log.md)) · v1.2 · 2026-11-02 (`run_id` in the `ingest_ledger` key, [L-ledger-gaps](../decisions/log.md)) · v1.1 · 2026-11-01 (`quality_events` write rules, [L-quality-events](../decisions/log.md)) · v1 · 2026-10-21 (open questions settled, see [Decisions](#decisions-v1) and [L-db-v1](../decisions/log.md))
-**Producers:** Processing (Flink: `telemetry`, `device_state`, `quality_events`; reconciliation job: `reconciliation`, `control_record`), Ingestion (ingest sink: `dlq_events`, `ingest_ledger`) · **Consumers:** Storage & Serving (Grafana), Processing (reconciliation)
+**Version:** v1.4 · 2026-11-18 (`reconciliation_final`, #98) · v1.3 · 2026-11-07 (DLQ by reason counts a replayed line once; replay sets `replayed_at` after delivery, [L-replay](../decisions/log.md)) · v1.2 · 2026-11-02 (`run_id` in the `ingest_ledger` key, [L-ledger-gaps](../decisions/log.md)) · v1.1 · 2026-11-01 (`quality_events` write rules, [L-quality-events](../decisions/log.md)) · v1 · 2026-10-21 (open questions settled, see [Decisions](#decisions-v1) and [L-db-v1](../decisions/log.md))
+**Producers:** Processing (Flink: `telemetry`, `device_state`, `quality_events`; reconciliation job: `reconciliation`, `reconciliation_final`, `control_record`), Ingestion (ingest sink: `dlq_events`, `ingest_ledger`) · **Consumers:** Storage & Serving (Grafana), Processing (reconciliation)
 **Decided by:** [ADR-0002](../decisions/adr/0002-correctness-model.md), [ADR-0003](../decisions/adr/0003-storage-and-freshness.md), [L-dashboard](../decisions/log.md)
 
 There is one TimescaleDB with eight tables. Storage & Serving owns the schema and may
@@ -199,6 +199,25 @@ One outcome for every expected seq of a run ([ADR-0002](../decisions/adr/0002-co
 | `outcome` | text | no | `O1_stored` … `O8_recovered`, `pipeline_loss`, `unexplained` |
 | `evidence` | text | yes | A `dlq_id`, a ledger gap, or a control-record `anomaly_id` |
 
+## `reconciliation_final`
+
+One row per run once its final pass has run (#98), so the health view can tell a
+final count from the last live pass of a finished run.
+
+- **Writer:** the reconciliation job, at the end of a final pass (`make recon-final`).
+  It upserts the run's row, so running it again replaces `finalized_at` and the counts.
+  A run that has not ended (no next `run_started`) gets no row.
+- **Readers:** the health view's Unaccounted panel and the M1 report.
+- **Primary key:** `(source_id, run_id)`.
+
+| Column | Type | Nullable | Notes |
+|---|---|---|---|
+| `source_id` | text | no | |
+| `run_id` | text | no | |
+| `finalized_at` | timestamptz | no | When the final pass finished |
+| `expected` | integer | no | Expected seqs the final pass counted |
+| `unaccounted` | integer | no | `pipeline_loss` plus `unexplained`, the count `recon-final` prints and exits on; 0 passes M1 |
+
 ## `ingest_ledger`
 
 A copy of the `ingest-ledger` topic, kept so the health view and reconciliation can
@@ -270,6 +289,12 @@ ORDER BY bucket;
 ```sql
 SELECT count(*) FROM reconciliation
 WHERE run_id = $run_id AND outcome IN ('unexplained', 'pipeline_loss');
+```
+
+**Final count of a finished run:** no row means the final pass has not run.
+
+```sql
+SELECT finalized_at, expected, unaccounted FROM reconciliation_final WHERE run_id = $run_id;
 ```
 
 **DLQ by reason:** a line that fails again after a replay has a second row; it counts once.
