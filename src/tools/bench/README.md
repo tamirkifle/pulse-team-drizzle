@@ -21,6 +21,7 @@ COMPOSE_PROJECT_NAME=pulse-bench make bench ARGS="soak --fresh --name <label>"
 | `soak` | Delay by stage (p50, p95, p99, max), throughput, memory and CPU per container | A fresh run (`POST /reset`, `pulsectl run start`), a warm-up, then a window of `--minutes`. Delay by stage in SQL over `telemetry` (below); `docker stats` every `--sample-s`; each container's cgroup `memory.peak` and limit hits at the end |
 | `stages` | Delay by stage of any stored run, or of a window of it (`--since`, `--until`, event time) | The same SQL |
 | `mem` | Memory and CPU per container now, and the total against the target | One `docker stats` sample and the cgroup peaks (`--save` writes a file) |
+| `compare` | A before set of `soak` results against an after set: the median, min and max of each delay, CPU, memory and database figure, and the change of the median | Reads the result files (`--before …`, `--after …`). Exits 1 and says why when the sets differ in machine, commit, run length, profile, or a Flink job setting other than `FLUSH_MS` |
 
 ## Profiling (REL-07)
 

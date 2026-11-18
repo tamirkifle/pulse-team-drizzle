@@ -162,3 +162,29 @@ def test_parse_db_counters():
 def test_job_settings_keep_only_the_job_knobs():
     env = ["PATH=/usr/bin", "FLUSH_MS=200", "KAFKA_BOOTSTRAP=kafka:9092", "JAVA_OPTS=-Da=b=c"]
     assert bench.parse_job_settings(env) == {"FLUSH_MS": "200"}
+
+
+def _soak(p95, commits, flush, sha="abc", dirty=False):
+    return {"machine": {"id": "M-tamir", "git": {"sha": sha, "dirty": dirty}}, "minutes": 30,
+            "profile": "soak-200", "stack": {"flink_job": {"FLUSH_MS": flush}},
+            "stages": {"end_to_end": {"p95": p95}}, "db": {"xact_commit": {"per_s": commits}}}
+
+
+def test_compare_takes_the_median_and_range_of_each_set():
+    before = [_soak(0.41, 15, "200"), _soak(0.40, 16, "200"), _soak(0.44, 15, "200")]
+    after = [_soak(0.30, 60, "50"), _soak(0.29, 61, "50"), _soak(0.31, 59, "50")]
+    rows = {r[0]: r for r in bench.compare(before, after)}
+    assert rows["end to end p95 s"] == ("end to end p95 s", 0.41, 0.40, 0.44, 0.30, 0.29, 0.31, -26.8)
+    assert rows["db commits/s"][1] == 15 and rows["db commits/s"][4] == 60
+    assert "store p95 s" not in rows           # missing in the results: left out, not 0
+    assert bench.compare_problems(before, after) == []
+
+
+def test_compare_flags_runs_that_are_not_comparable():
+    before = [_soak(0.41, 15, "200", sha="abc")]
+    after = [_soak(0.30, 60, "50", sha="def", dirty=True)]
+    after[0]["stack"]["flink_job"]["BATCH_ROWS"] = "500"
+    problems = bench.compare_problems(before, after)
+    assert any(p.startswith("commit differs") for p in problems)
+    assert "a run was taken on a dirty tree" in problems
+    assert any(p.startswith("job settings other than FLUSH_MS differ") for p in problems)
