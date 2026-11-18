@@ -18,7 +18,7 @@ TimescaleDB stores the pipeline's data; Grafana shows it. Contracts:
 
   | File | Checks |
   |---|---|
-  | `smoke.sql` | The schema loads and accepts a row in each table |
+  | `smoke.sql` | The write guards and the contract queries on its own rows (source `smoke`); stops with an error if a check fails, then rolls back |
   | `sample_device_state.sql` | The live view, with five sample devices |
   | `sample_run.sql` | The history dashboard, with a 30-minute sample run |
   | `sample_trust.sql` | The DLQ and source connection panels |

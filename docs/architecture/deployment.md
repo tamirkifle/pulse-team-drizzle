@@ -152,6 +152,10 @@ measured, and the two never compete for CPU (R5).
 - **Measured with the REL-03 targets** and the PRC-02 thin-slice job running: about
   2.66 GB, with the TaskManager peaking at 1,134 MB of its 1,280 MB limit
   ([REL-03-mem](../benchmarks.md#tests)).
+- **Measured at `soak-200` on the demo laptop** over 30 min: at most 2.6 GB at once.
+  The cgroup peaks come closest to the limits in the TaskManager (1,096 of 1,280 MB),
+  Kafka (928 of 1,024 MB) and TimescaleDB (474 of 512 MB, page cache included), with
+  0 OOM kills ([REL-06-soak](../benchmarks.md#tests)).
 - **Limits are ceilings, not usage.** The default profile's ceilings add up to
   about 5.2 GB for the services that exist, plus 0.25 GB of target for the ingest sink.
 - **Target:** actual usage, measured with `make mem`, stays under **3.5 GB**, so the
