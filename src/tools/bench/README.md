@@ -66,6 +66,12 @@ together, not the sum of each one's peak: containers peak at different times, an
 the 3.5 GB target is about what runs at once. The cgroup peak is since the container
 started, so with `--fresh` it includes the start-up and the Flink job submit.
 
+**Database work** (`db` in the result) is each counter's change over the window and
+per second, from `pg_stat_database` and `pg_stat_wal`: commits, rows inserted and
+updated, WAL records, bytes, writes and syncs. It counts every client, not only the
+Flink sinks, so compare it between runs of the same stack. The sinks' flush interval
+(`FLUSH_MS`) shows here: the same rows in more, smaller commits.
+
 **The machine.** A machine that is not in `machines.json` stops `soak` and `mem`,
 so no result is filed under the wrong machine. Add it there and as a row in
 [benchmarks](../../../docs/benchmarks.md#machines). The same laptop with a resized

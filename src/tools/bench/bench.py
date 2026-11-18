@@ -64,6 +64,13 @@ PGSS_TOP = """SELECT calls, round(total_exec_time::numeric, 1), round(mean_exec_
        left(regexp_replace(query, '\\s+', ' ', 'g'), 200)
 FROM pg_stat_statements WHERE dbid = (SELECT oid FROM pg_database WHERE datname = 'pulse')
 ORDER BY total_exec_time DESC LIMIT 12"""
+# Database work over the window, whatever the statements: commits, rows written and WAL.
+# The sinks' flush interval sets how many commits carry the same rows (REL-07).
+DB_COUNTERS = ("xact_commit", "xact_rollback", "tup_inserted", "tup_updated",
+               "wal_records", "wal_fpi", "wal_bytes", "wal_write", "wal_sync")
+DB_COUNTERS_SQL = ("SELECT d.xact_commit, d.xact_rollback, d.tup_inserted, d.tup_updated, "
+                   "w.wal_records, w.wal_fpi, w.wal_bytes, w.wal_write, w.wal_sync "
+                   "FROM pg_stat_database d, pg_stat_wal w WHERE d.datname = 'pulse'")
 FRAME_LINE = re.compile(r":\d+\)$")
 RUN_ID = re.compile(r"^[A-Za-z0-9._:-]+$")
 SIZE = re.compile(r"^\s*([0-9.]+)\s*([KMGT]?i?B)\s*$")
@@ -166,6 +173,16 @@ def parse_pgss(rows):
     """PGSS_TOP rows -> dicts. The query is last and may hold the '|' separator."""
     return [{"calls": int(r[0]), "total_ms": float(r[1]), "mean_ms": float(r[2]), "rows": int(r[3]),
              "query": "|".join(r[4:])} for r in rows]
+
+
+def counter_rates(before, after, window_s):
+    """Each counter's change over the window, and per second."""
+    return {k: {"delta": after[k] - before[k], "per_s": round((after[k] - before[k]) / window_s, 2)}
+            for k in DB_COUNTERS}
+
+
+def parse_db_counters(rows):
+    return dict(zip(DB_COUNTERS, (int(v) for v in rows[0])))
 
 
 def flink_task_name(name):
@@ -333,6 +350,7 @@ def cmd_soak(a):
     pyspy_at = max(0.0, a.minutes * 30 - a.pyspy_s / 2)      # centred in the window
     pyspy = None
     t0 = db_now()
+    counters0 = parse_db_counters(psql(DB_COUNTERS_SQL))
     log(f"window opens: {a.minutes:g} min, a docker stats sample every {a.sample_s:g} s")
     samples, end = [], time.monotonic() + a.minutes * 60
     opened = time.monotonic()
@@ -346,6 +364,7 @@ def cmd_soak(a):
             log(f"{len(samples)} samples, {(end - time.monotonic()) / 60:.1f} min to go")
         time.sleep(max(0.0, a.sample_s - (time.monotonic() - tick)))
     t1 = db_now()
+    counters1 = parse_db_counters(psql(DB_COUNTERS_SQL))
     log(f"window closed; waiting {SETTLE_S} s for its last events to be stored")
     time.sleep(SETTLE_S)
 
@@ -357,7 +376,7 @@ def cmd_soak(a):
             "warmup_s": a.warmup_s, "fresh": a.fresh, "started": started.isoformat(timespec="seconds"),
             "machine": mach, "stack": info, "run_id": run_id,
             "window": {"from": round(t0, 3), "to": round(t1, 3), "s": round(t1 - t0, 1)},
-            "stages": stages, "mem": mem}
+            "stages": stages, "mem": mem, "db": counter_rates(counters0, counters1, t1 - t0)}
     if statements is not None:
         body["pg_stat_statements"] = statements
     if a.profile_tools:
@@ -391,6 +410,11 @@ def print_soak(body):
             print(f"  {name:<11} p50 {v['p50']:>7.3f}  p95 {v['p95']:>7.3f}  p99 {v['p99']:>7.3f}  "
                   f"max {v['max']:>7.3f} s")
     print_mem(body["mem"])
+    db = body.get("db")
+    if db:
+        print(f"  db per s             {db['xact_commit']['per_s']:,.1f} commits, "
+              f"{db['tup_inserted']['per_s']:,.1f} rows inserted, {db['wal_sync']['per_s']:,.1f} WAL syncs, "
+              f"{db['wal_bytes']['per_s'] / 1024:,.1f} KiB WAL")
     for task, m in body.get("flink_tasks", {}).items():
         print(f"  flink {task[:60]:<60} busy {m.get('busyTimeMsPerSecond', 0):>5.0f}  "
               f"backpressured {m.get('backPressuredTimeMsPerSecond', 0):>5.0f} ms/s")
