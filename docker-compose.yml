@@ -591,7 +591,8 @@ services:
     environment:
       KAFKA_BOOTSTRAP: kafka:9092
       IN_TOPIC: valid-events
-      STARTING_OFFSETS: earliest
+      # comparison/bench.sh sets the start offset for each run.
+      STARTING_OFFSETS: ${SPARK_STARTING_OFFSETS:-earliest}
       # At most this many events per micro-batch. Without a cap the first batch is the
       # whole topic, and one of millions of events never finishes in 2 GB.
       MAX_OFFSETS_PER_TRIGGER: ${MAX_OFFSETS_PER_TRIGGER:-10000}

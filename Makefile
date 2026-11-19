@@ -26,6 +26,10 @@ comparison-drop: ## drop Spark's comparison tables (stop Spark first; it recreat
 	$(COMPOSE) exec -T timescaledb psql -U pulse -d pulse -c \
 	  "DROP MATERIALIZED VIEW IF EXISTS telemetry_spark_1m; DROP TABLE IF EXISTS telemetry_spark;"
 
+comparison-bench: ## PRC-06: Flink pipeline, Spark slice, Flink slice (~4.5 h). Own project, starts fresh: COMPOSE_PROJECT_NAME=pulse-bench make comparison-bench
+	$(COMPOSE) --profile comparison build spark
+	bash src/processing/comparison/bench.sh
+
 down:            ## stop everything, Spark included, keep volumes
 	$(COMPOSE) --profile comparison down
 
@@ -117,4 +121,4 @@ bench:           ## REL-06: the unified bench: make bench ARGS="soak" (see src/t
 config:          ## validate docker-compose.yml
 	$(COMPOSE) config -q && echo "  docker-compose.yml is valid"
 
-.PHONY: help up tools comparison comparison-drop down clean logs topics tail-raw counts reset dlq-replay preflight mem ports targets psql db-reset flink-run flink-jobs f1 f2 bench config recon-final
+.PHONY: help up tools comparison comparison-drop comparison-bench down clean logs topics tail-raw counts reset dlq-replay preflight mem ports targets psql db-reset flink-run flink-jobs f1 f2 bench config recon-final
