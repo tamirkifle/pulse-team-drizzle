@@ -5,7 +5,8 @@ date, number of runs and script.
 
 Every row is **historical**: a number stays as it was measured. The T rows were
 measured before the pipeline existed, to make design decisions. The success criteria
-cite rows from the demo laptop (M-tamir) taken with committed scripts: the unified
+cite rows from the demo laptop (M-tamir) taken with committed scripts (M6 until its
+rerun: see [Planned re-measurements](#planned-re-measurements)): the unified
 bench (REL-06), the drills and the baseline probe; [The unified bench](#the-unified-bench-rel-06)
 says which row each criterion cites.
 
@@ -152,5 +153,7 @@ as they are.
 
 ## Planned re-measurements
 
-None: every criterion in the table above has a row from the demo laptop.
+- **M6:** PRC-06-pipe-lat, -tput and -ok are from M-yiting-2. Rerun on the demo laptop
+  with `COMPOSE_PROJECT_NAME=pulse-bench make comparison-bench` (X-06, #42); its rows
+  replace them in the criteria table.
 
