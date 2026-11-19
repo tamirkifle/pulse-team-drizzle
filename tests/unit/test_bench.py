@@ -105,3 +105,37 @@ def test_memory_total_is_the_worst_sample_not_the_sum_of_peaks():
     assert out["containers"]["a"] == {"mem_max_mib": 100.0, "limit_mib": 256,
                                       "cpu_mean_pct": 20.0, "cpu_max_pct": 30.0}
     assert out["target_mib"] == 3584
+
+
+# ------------------------------------------------------------ REL-07 profiling
+def test_pyspy_top_splits_self_from_inclusive():
+    raw = ["main (job.py:10);parse (job.py:20);loads (json/__init__.py:346) 6",
+           "main (job.py:10);parse (job.py:21) 2",
+           "main (job.py:12);flush (db.py:5) 2",
+           ""]
+    out = bench.pyspy_top(raw)
+    assert out["samples"] == 10
+    assert out["self_pct"][0] == ["loads (json/__init__.py)", 60.0]
+    assert ["parse (job.py)", 20.0] in out["self_pct"]       # lines 20 and 21 are one function
+    assert ["main (job.py)", 100.0] in out["inclusive_pct"]
+    assert ["parse (job.py)", 80.0] in out["inclusive_pct"]
+
+
+def test_pyspy_top_counts_a_recursive_frame_once_per_stack():
+    out = bench.pyspy_top(["f (a.py:1);f (a.py:1);g (a.py:2) 4"])
+    assert out["inclusive_pct"][0][1] == 100.0
+
+
+def test_pyspy_top_of_nothing():
+    assert bench.pyspy_top([]) == {"samples": 0}
+
+
+def test_pg_stat_statements_query_keeps_a_pipe():
+    rows = [["120", "45.5", "0.379", "120000", "SELECT a || b FROM t", " c"]]
+    assert bench.parse_pgss(rows) == [{"calls": 120, "total_ms": 45.5, "mean_ms": 0.379,
+                                       "rows": 120000, "query": "SELECT a || b FROM t| c"}]
+
+
+def test_flink_task_names_are_readable():
+    name = "KEYED_PROCESS_____Map____Sink:_telemetry__Map____Sink:_device_state"
+    assert bench.flink_task_name(name) == "KEYED PROCESS Map Sink: telemetry Map Sink: device state"

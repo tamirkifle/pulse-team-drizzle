@@ -1,0 +1,19 @@
+# REL-07: profiling support for the M7 runs (L-profiling, docs/test-plan.md#profiling-method).
+# An override, so the core and demo stacks stay as they are:
+#
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.profiling.yml
+#
+# TimescaleDB loads pg_stat_statements, so the bench can read the database stage's
+# queries. It costs a little on every statement, so a before/after pair uses this file
+# on both sides. The bench creates the extension itself, so an existing volume needs no
+# db-reset. The command replaces the image's default (`postgres`), and -c overrides
+# the shared_preload_libraries that timescaledb-tune writes into postgresql.conf.
+#
+# py-spy is not a service here: `bench soak --profile-tools` runs the pulse-py-spy
+# image (infra/py-spy/) next to each Python container, in its PID namespace.
+services:
+  timescaledb:
+    command: ["postgres",
+              "-c", "shared_preload_libraries=timescaledb,pg_stat_statements",
+              "-c", "pg_stat_statements.track=top",
+              "-c", "track_io_timing=on"]
