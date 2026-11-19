@@ -106,6 +106,12 @@ size each interval gives:
 
 - **One laptop, one load.** The emulator sends `soak-200` at most, so the scale
   figures come from the database-only sweep, not from the pipeline.
+- **Catch-up from a backlog was not measured at 50 ms.** Reading a backlog (after F2,
+  or in the engine comparison), the job stores about 1,000–1,300 rows/s
+  (PRC-06-pipe-tput, at 200 ms on another laptop). That does not fill a 1,000-row
+  batch in 50 ms, so the sinks still flush on the timer, with about 4 times the
+  commits of 200 ms. REL-07-flushcost suggests the database can take that; the job's
+  catch-up rate at 50 ms is not known.
 - **The laptop's disk is fast.** On Docker Desktop each commit's disk sync is cheap.
   On a cloud disk each sync costs more, so the cost would show at fewer subtasks.
 - **What is left of the delay is the other timers:** the two PyFlink bundles and
