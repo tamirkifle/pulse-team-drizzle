@@ -9,8 +9,8 @@ Graph:
 It is thin_slice.py without the quality rule (no keyed state, no is_late) and
 without the device_state and quality_events writes, so it does what spark_slice.py
 does. Everything else is the pipeline's: parallelism 1, one Python step per event,
-the same parser and row mapping, the same JDBC sink and flush settings (200 ms or
-1,000 rows), the same checkpoints. telemetry_flink has telemetry_spark's shape
+the same parser and row mapping, the same JDBC sink and flush settings (`FLUSH_MS`, 50 ms
+by default, or 1,000 rows), the same checkpoints. telemetry_flink has telemetry_spark's shape
 (comparison/spark_tables.sql with the name changed; bench.sh creates and drops it).
 
 START_OFFSETS: "committed" (default: where this job's group last committed, else the

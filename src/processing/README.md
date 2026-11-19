@@ -133,7 +133,8 @@ Both sinks flush every 50 ms, on each checkpoint, or at 1,000 rows, whichever co
 first (`FLUSH_MS`, `BATCH_ROWS`). It was 200 ms until REL-07 (M7) measured the change;
 `FLUSH_MS=200 make up` submits the job with the old value.
 The job checkpoints every 10 s (at-least-once) and commits its offsets to the
-`prc-02-thin-slice` group, so a fresh submit resumes where the last one stopped. Events re-read after a restart land on their existing rows.
+`prc-02-thin-slice` group, so a fresh submit resumes where the last one stopped. Events
+re-read after a restart land on their existing rows.
 
 To check that a restart stores no duplicates, cancel the job, rewind its offsets, submit
 again, and count:
