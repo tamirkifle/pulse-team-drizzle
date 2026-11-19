@@ -1,0 +1,95 @@
+{
+  "scenario": "f2",
+  "profile": "soak-200",
+  "started": "2026-11-18T10:41:10+00:00",
+  "machine": {
+    "host": "Tamirs-MacBook-Pro-3.local",
+    "cpu": "Apple M1 Pro",
+    "cores": 10,
+    "ram_bytes": 17179869184,
+    "os": "macOS 15.7.1",
+    "python": "3.14.7",
+    "docker": {
+      "cpus": 6,
+      "mem_bytes": 6212349952,
+      "engine": "29.6.1",
+      "kernel": "6.12.76-linuxkit",
+      "os": "Docker Desktop",
+      "arch": "aarch64",
+      "compose": "5.3.0"
+    },
+    "git": {
+      "sha": "6ee3088221d8",
+      "dirty": false
+    },
+    "emulator_sha256": "7be2297631d3adb262199cc39a64dd45f2911689b9eebf8fa1c8481ee65522cc",
+    "id": "M-tamir"
+  },
+  "target_detect_s": 120,
+  "runs_requested": 1,
+  "runs": [
+    {
+      "run_id": "r-20261118-1041-359a56",
+      "killed_at": 1794998508.031,
+      "lag_before": 28.0,
+      "lag_threshold": 1990,
+      "stale_detect_s": 4.9,
+      "lag_detect_s": 37.8,
+      "detect_s": 37.8,
+      "flink_noticed_s": 41.4,
+      "recovery_s": 13.6,
+      "outage_s": 51.4,
+      "lag_recovered_s": 25.8,
+      "missing": 0,
+      "duplicates": 0,
+      "duplicate_quality_rows": 0,
+      "checked_devices": 200,
+      "pass": true
+    }
+  ],
+  "summary": {
+    "stale_detect_s": {
+      "min": 4.9,
+      "median": 4.9,
+      "max": 4.9,
+      "n": 1
+    },
+    "lag_detect_s": {
+      "min": 37.8,
+      "median": 37.8,
+      "max": 37.8,
+      "n": 1
+    },
+    "detect_s": {
+      "min": 37.8,
+      "median": 37.8,
+      "max": 37.8,
+      "n": 1
+    },
+    "flink_noticed_s": {
+      "min": 41.4,
+      "median": 41.4,
+      "max": 41.4,
+      "n": 1
+    },
+    "recovery_s": {
+      "min": 13.6,
+      "median": 13.6,
+      "max": 13.6,
+      "n": 1
+    },
+    "outage_s": {
+      "min": 51.4,
+      "median": 51.4,
+      "max": 51.4,
+      "n": 1
+    },
+    "lag_recovered_s": {
+      "min": 25.8,
+      "median": 25.8,
+      "max": 25.8,
+      "n": 1
+    }
+  },
+  "all_pass": true
+}

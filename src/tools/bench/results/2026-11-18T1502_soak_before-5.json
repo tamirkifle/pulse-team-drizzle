@@ -1,0 +1,341 @@
+{
+  "kind": "soak",
+  "name": "before-5",
+  "profile": "soak-200",
+  "minutes": 30,
+  "warmup_s": 60,
+  "fresh": true,
+  "started": "2026-11-18T15:02:02+00:00",
+  "machine": {
+    "host": "Tamirs-MacBook-Pro-3.local",
+    "cpu": "Apple M1 Pro",
+    "cores": 10,
+    "ram_bytes": 17179869184,
+    "os": "macOS 15.7.1",
+    "python": "3.14.7",
+    "docker": {
+      "cpus": 6,
+      "mem_bytes": 6212349952,
+      "engine": "29.6.1",
+      "kernel": "6.12.76-linuxkit",
+      "os": "Docker Desktop",
+      "arch": "aarch64",
+      "compose": "5.3.0"
+    },
+    "git": {
+      "sha": "6ee3088221d8",
+      "dirty": false
+    },
+    "emulator_sha256": "7be2297631d3adb262199cc39a64dd45f2911689b9eebf8fa1c8481ee65522cc",
+    "id": "M-tamir"
+  },
+  "stack": {
+    "compose_project": "pulse-bench",
+    "compose_files": "docker-compose.yml:docker-compose.profiling.yml",
+    "shared_preload_libraries": "timescaledb,pg_stat_statements",
+    "flink_job": {
+      "FLUSH_MS": "200"
+    }
+  },
+  "run_id": "r-20261118-1502-442c76",
+  "window": {
+    "from": 1795014226.066,
+    "to": 1795016027.635,
+    "s": 1801.6
+  },
+  "stages": {
+    "rows": 301231,
+    "devices": 200,
+    "events_per_s": 167.2,
+    "ingest": {
+      "p50": 0.0,
+      "p95": 0.001,
+      "p99": 0.001,
+      "max": 0.122
+    },
+    "validate": {
+      "p50": 0.006,
+      "p95": 0.007,
+      "p99": 0.009,
+      "max": 0.248
+    },
+    "store": {
+      "p50": 0.286,
+      "p95": 0.412,
+      "p99": 0.459,
+      "max": 1.102
+    },
+    "end_to_end": {
+      "p50": 0.292,
+      "p95": 0.419,
+      "p99": 0.466,
+      "max": 1.292
+    }
+  },
+  "mem": {
+    "samples": 180,
+    "containers": {
+      "pulse-connector": {
+        "mem_max_mib": 25.1,
+        "limit_mib": 256,
+        "cpu_mean_pct": 3.8,
+        "cpu_max_pct": 12.4
+      },
+      "pulse-emulator": {
+        "mem_max_mib": 25.3,
+        "limit_mib": 256,
+        "cpu_mean_pct": 3.0,
+        "cpu_max_pct": 13.4
+      },
+      "pulse-flink-jobmanager": {
+        "mem_max_mib": 537.2,
+        "limit_mib": 896,
+        "cpu_mean_pct": 2.4,
+        "cpu_max_pct": 10.6
+      },
+      "pulse-flink-taskmanager": {
+        "mem_max_mib": 1039.4,
+        "limit_mib": 1280,
+        "cpu_mean_pct": 42.5,
+        "cpu_max_pct": 56.6
+      },
+      "pulse-grafana": {
+        "mem_max_mib": 90.0,
+        "limit_mib": 256,
+        "cpu_mean_pct": 0.4,
+        "cpu_max_pct": 9.3
+      },
+      "pulse-ingest-sink": {
+        "mem_max_mib": 36.9,
+        "limit_mib": 256,
+        "cpu_mean_pct": 0.9,
+        "cpu_max_pct": 10.4
+      },
+      "pulse-kafka": {
+        "mem_max_mib": 614.2,
+        "limit_mib": 1024,
+        "cpu_mean_pct": 25.6,
+        "cpu_max_pct": 156.2
+      },
+      "pulse-kafka-exporter": {
+        "mem_max_mib": 21.0,
+        "limit_mib": 64,
+        "cpu_mean_pct": 0.1,
+        "cpu_max_pct": 1.6
+      },
+      "pulse-prometheus": {
+        "mem_max_mib": 44.1,
+        "limit_mib": 256,
+        "cpu_mean_pct": 0.5,
+        "cpu_max_pct": 2.6
+      },
+      "pulse-reconciliation": {
+        "mem_max_mib": 211.8,
+        "limit_mib": 512,
+        "cpu_mean_pct": 3.6,
+        "cpu_max_pct": 78.3
+      },
+      "pulse-timescaledb": {
+        "mem_max_mib": 183.1,
+        "limit_mib": 512,
+        "cpu_mean_pct": 8.0,
+        "cpu_max_pct": 56.6
+      },
+      "pulse-validator": {
+        "mem_max_mib": 31.9,
+        "limit_mib": 256,
+        "cpu_mean_pct": 6.0,
+        "cpu_max_pct": 15.3
+      }
+    },
+    "total_mem_max_mib": 2794.2,
+    "total_mem_mean_mib": 2468.1,
+    "target_mib": 3584.0,
+    "cgroup": {
+      "pulse-connector": {
+        "peak_mib": 32.2,
+        "limit_hits": 0,
+        "oom_kills": 0
+      },
+      "pulse-emulator": {
+        "peak_mib": 32.6,
+        "limit_hits": 0,
+        "oom_kills": 0
+      },
+      "pulse-flink-jobmanager": {
+        "peak_mib": 595.1,
+        "limit_hits": 0,
+        "oom_kills": 0
+      },
+      "pulse-flink-taskmanager": {
+        "peak_mib": 1097.9,
+        "limit_hits": 0,
+        "oom_kills": 0
+      },
+      "pulse-grafana": {
+        "peak_mib": 125.4,
+        "limit_hits": 0,
+        "oom_kills": 0
+      },
+      "pulse-ingest-sink": {
+        "peak_mib": 38.4,
+        "limit_hits": 0,
+        "oom_kills": 0
+      },
+      "pulse-kafka": {
+        "peak_mib": 928.8,
+        "limit_hits": 0,
+        "oom_kills": 0
+      },
+      "pulse-kafka-exporter": {
+        "peak_mib": 23.0,
+        "limit_hits": 0,
+        "oom_kills": 0
+      },
+      "pulse-prometheus": {
+        "peak_mib": 49.4,
+        "limit_hits": 0,
+        "oom_kills": 0
+      },
+      "pulse-reconciliation": {
+        "peak_mib": 228.6,
+        "limit_hits": 0,
+        "oom_kills": 0
+      },
+      "pulse-timescaledb": {
+        "peak_mib": 512.0,
+        "limit_hits": 227,
+        "oom_kills": 0
+      },
+      "pulse-validator": {
+        "peak_mib": 33.8,
+        "limit_hits": 0,
+        "oom_kills": 0
+      }
+    }
+  },
+  "db": {
+    "xact_commit": {
+      "delta": 20070,
+      "per_s": 11.14
+    },
+    "xact_rollback": {
+      "delta": 0,
+      "per_s": 0.0
+    },
+    "tup_inserted": {
+      "delta": 606974,
+      "per_s": 336.91
+    },
+    "tup_updated": {
+      "delta": 304236,
+      "per_s": 168.87
+    },
+    "wal_records": {
+      "delta": 3424453,
+      "per_s": 1900.82
+    },
+    "wal_fpi": {
+      "delta": 7846,
+      "per_s": 4.36
+    },
+    "wal_bytes": {
+      "delta": 412172258,
+      "per_s": 228785.15
+    },
+    "wal_write": {
+      "delta": 18476,
+      "per_s": 10.26
+    },
+    "wal_sync": {
+      "delta": 18365,
+      "per_s": 10.19
+    }
+  },
+  "pg_stat_statements": [
+    {
+      "calls": 303838,
+      "total_ms": 48417.6,
+      "mean_ms": 0.159,
+      "rows": 303838,
+      "query": "INSERT INTO telemetry (source_id, run_id, device_id, seq, ts, heart_rate_bpm, spo2_pct, steps_cumulative, skin_temp_c, battery_pct, activity, is_late, origin, ingested_at, validated_at) VALUES ($1, $2"
+    },
+    {
+      "calls": 303837,
+      "total_ms": 6499.2,
+      "mean_ms": 0.021,
+      "rows": 303837,
+      "query": "INSERT INTO device_state (source_id, device_id, run_id, seq, ts, heart_rate_bpm, spo2_pct, steps_cumulative, skin_temp_c, battery_pct, activity, last_seen_at) VALUES ($1, $2, $3, $4, CAST($5 AS timest"
+    },
+    {
+      "calls": 305491,
+      "total_ms": 5386.5,
+      "mean_ms": 0.018,
+      "rows": 305491,
+      "query": "INSERT INTO reconciliation (source_id, run_id, device_id, seq, outcome, evidence) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (source_id, run_id, device_id, seq) DO UPDATE SET outcome = EXCLUDED.outco"
+    },
+    {
+      "calls": 30,
+      "total_ms": 678.3,
+      "mean_ms": 22.608,
+      "rows": 10524,
+      "query": "INSERT INTO _timescaledb_internal._materialized_hypertable_4 SELECT * FROM _timescaledb_internal._partial_view_4 AS I WHERE I.bucket >= $1 AND I.bucket < $2"
+    },
+    {
+      "calls": 502,
+      "total_ms": 420.8,
+      "mean_ms": 0.838,
+      "rows": 4912969,
+      "query": "FETCH FORWARD 10000 FROM \"stored\""
+    },
+    {
+      "calls": 30,
+      "total_ms": 41.2,
+      "mean_ms": 1.373,
+      "rows": 0,
+      "query": "DECLARE \"stored\" CURSOR WITH HOLD FOR SELECT DISTINCT ON (device_id, seq) device_id, seq, is_late, origin FROM telemetry WHERE source_id = $1 AND run_id = $2 ORDER BY device_id, seq, stored_at"
+    },
+    {
+      "calls": 30,
+      "total_ms": 21.6,
+      "mean_ms": 0.72,
+      "rows": 0,
+      "query": "CLOSE \"stored\""
+    },
+    {
+      "calls": 30,
+      "total_ms": 15.6,
+      "mean_ms": 0.52,
+      "rows": 0,
+      "query": "DELETE FROM _timescaledb_internal._materialized_hypertable_4 AS D WHERE D.bucket >= $1 AND D.bucket < $2"
+    },
+    {
+      "calls": 60,
+      "total_ms": 8.9,
+      "mean_ms": 0.149,
+      "rows": 60,
+      "query": "SELECT run_id, logged_at, payload->>$2 FROM ingest_ledger WHERE source_id = $1 AND event = $3 ORDER BY logged_at"
+    },
+    {
+      "calls": 181,
+      "total_ms": 4.5,
+      "mean_ms": 0.025,
+      "rows": 181,
+      "query": "SELECT $1 FROM pulse_meta.init_done"
+    },
+    {
+      "calls": 2,
+      "total_ms": 1.3,
+      "mean_ms": 0.674,
+      "rows": 2,
+      "query": "SELECT extract($1 FROM clock_timestamp())"
+    },
+    {
+      "calls": 30,
+      "total_ms": 1.3,
+      "mean_ms": 0.042,
+      "rows": 0,
+      "query": "SELECT dlq_id, device_id, seq FROM dlq_events WHERE source_id = $1 AND run_id = $2 AND replay_of IS NULL ORDER BY dlq_at"
+    }
+  ]
+}

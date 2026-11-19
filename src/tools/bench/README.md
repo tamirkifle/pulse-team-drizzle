@@ -21,6 +21,7 @@ COMPOSE_PROJECT_NAME=pulse-bench make bench ARGS="soak --fresh --name <label>"
 | `soak` | Delay by stage (p50, p95, p99, max), throughput, memory and CPU per container | A fresh run (`POST /reset`, `pulsectl run start`), a warm-up, then a window of `--minutes`. Delay by stage in SQL over `telemetry` (below); `docker stats` every `--sample-s`; each container's cgroup `memory.peak` and limit hits at the end |
 | `stages` | Delay by stage of any stored run, or of a window of it (`--since`, `--until`, event time) | The same SQL |
 | `mem` | Memory and CPU per container now, and the total against the target | One `docker stats` sample and the cgroup peaks (`--save` writes a file) |
+| `compare` | A before set of `soak` results against an after set: the median, min and max of each delay, CPU, memory and database figure, and the change of the median | Reads the result files (`--before …`, `--after …`). Exits 1 and says why when the sets differ in machine, commit, run length, profile, or a Flink job setting other than `FLUSH_MS` |
 
 ## Profiling (REL-07)
 
@@ -48,6 +49,17 @@ make bench ARGS="soak --fresh --profile-tools --name baseline"
 py-spy adds load, so the runs that measure a before/after pair leave
 `--profile-tools` off but keep the override on both sides.
 
+**What a shorter flush costs** (`flushcost.sh`, REL-07-flushcost): with only TimescaleDB
+up, W writers each store `soak-200`'s rate in commits the size a flush interval
+gives (33 rows at 200 ms, 8 at 50 ms), one round trip per commit, and the script
+records the database's CPU, commits and WAL syncs per point. `WRITERS` picks the
+points; `max_connections` (25 here) caps W.
+
+```bash
+COMPOSE_PROJECT_NAME=pulse-bench docker compose up -d --wait timescaledb
+WRITERS="1 3 12 20" src/tools/bench/flushcost.sh 60
+```
+
 ## How it measures
 
 **Delay by stage** uses the formulas of the
@@ -65,6 +77,17 @@ over the window.
 together, not the sum of each one's peak: containers peak at different times, and
 the 3.5 GB target is about what runs at once. The cgroup peak is since the container
 started, so with `--fresh` it includes the start-up and the Flink job submit.
+
+**Database work** (`db` in the result) is each counter's change over the window and
+per second, from `pg_stat_database` and `pg_stat_wal`: commits, rows inserted and
+updated, WAL records, bytes, writes and syncs. It counts every client, not only the
+Flink sinks, so compare it between runs of the same stack. The sinks' flush interval
+(`FLUSH_MS`) shows here: the same rows in more, smaller commits.
+
+**The Flink job's settings** (`stack.flink_job`): `FLUSH_MS`, `BATCH_ROWS`,
+`CHECKPOINT_MS` and `PY_BUNDLE_MS` as Compose passed them to `flink-job`, so a result
+says which value it ran with (`FLUSH_MS=200 make bench ARGS="soak --fresh"` for the
+old flush). A setting that is not listed ran at its default in `thin_slice.py`.
 
 **The machine.** A machine that is not in `machines.json` stops `soak` and `mem`,
 so no result is filed under the wrong machine. Add it there and as a row in

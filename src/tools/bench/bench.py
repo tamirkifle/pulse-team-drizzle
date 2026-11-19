@@ -64,6 +64,17 @@ PGSS_TOP = """SELECT calls, round(total_exec_time::numeric, 1), round(mean_exec_
        left(regexp_replace(query, '\\s+', ' ', 'g'), 200)
 FROM pg_stat_statements WHERE dbid = (SELECT oid FROM pg_database WHERE datname = 'pulse')
 ORDER BY total_exec_time DESC LIMIT 12"""
+# Database work over the window, whatever the statements: commits, rows written and WAL.
+# The sinks' flush interval sets how many commits carry the same rows (REL-07).
+DB_COUNTERS = ("xact_commit", "xact_rollback", "tup_inserted", "tup_updated",
+               "wal_records", "wal_fpi", "wal_bytes", "wal_write", "wal_sync")
+DB_COUNTERS_SQL = ("SELECT d.xact_commit, d.xact_rollback, d.tup_inserted, d.tup_updated, "
+                   "w.wal_records, w.wal_fpi, w.wal_bytes, w.wal_write, w.wal_sync "
+                   "FROM pg_stat_database d, pg_stat_wal w WHERE d.datname = 'pulse'")
+# The Flink job's settings that a soak can be run with (thin_slice.py), as Compose
+# passed them to the container that submitted it. A setting not listed ran at its default.
+JOB_SETTINGS = ("FLUSH_MS", "BATCH_ROWS", "CHECKPOINT_MS", "PY_BUNDLE_MS")
+JOB_CONTAINER = "pulse-flink-job"
 FRAME_LINE = re.compile(r":\d+\)$")
 RUN_ID = re.compile(r"^[A-Za-z0-9._:-]+$")
 SIZE = re.compile(r"^\s*([0-9.]+)\s*([KMGT]?i?B)\s*$")
@@ -168,6 +179,84 @@ def parse_pgss(rows):
              "query": "|".join(r[4:])} for r in rows]
 
 
+def counter_rates(before, after, window_s):
+    """Each counter's change over the window, and per second."""
+    return {k: {"delta": after[k] - before[k], "per_s": round((after[k] - before[k]) / window_s, 2)}
+            for k in DB_COUNTERS}
+
+
+def parse_db_counters(rows):
+    return dict(zip(DB_COUNTERS, (int(v) for v in rows[0])))
+
+
+def parse_job_settings(env):
+    """JOB_SETTINGS from a container's env list (["KEY=value", ...])."""
+    pairs = dict(e.split("=", 1) for e in env if "=" in e)
+    return {k: pairs[k] for k in JOB_SETTINGS if k in pairs}
+
+
+# What `compare` puts side by side: (label, path into a soak result). CPU and memory
+# are per container; "db" is the work over the window (DB_COUNTERS).
+COMPARE = (
+    ("store p50 s", ("stages", "store", "p50")),
+    ("store p95 s", ("stages", "store", "p95")),
+    ("store p99 s", ("stages", "store", "p99")),
+    ("end to end p50 s", ("stages", "end_to_end", "p50")),
+    ("end to end p95 s", ("stages", "end_to_end", "p95")),
+    ("end to end p99 s", ("stages", "end_to_end", "p99")),
+    ("stored ev/s", ("stages", "events_per_s")),
+    ("TaskManager CPU %", ("mem", "containers", "pulse-flink-taskmanager", "cpu_mean_pct")),
+    ("TimescaleDB CPU %", ("mem", "containers", "pulse-timescaledb", "cpu_mean_pct")),
+    ("Kafka CPU %", ("mem", "containers", "pulse-kafka", "cpu_mean_pct")),
+    ("stack memory MiB", ("mem", "total_mem_max_mib")),
+    ("db commits/s", ("db", "xact_commit", "per_s")),
+    ("db rows inserted/s", ("db", "tup_inserted", "per_s")),
+    ("db WAL syncs/s", ("db", "wal_sync", "per_s")),
+    ("db WAL bytes/s", ("db", "wal_bytes", "per_s")),
+)
+
+
+def dig(body, path):
+    for k in path:
+        if not isinstance(body, dict) or k not in body:
+            return None
+        body = body[k]
+    return body
+
+
+def compare(before, after):
+    """[(label, before median, min, max, after median, min, max, change of the median %)]."""
+    rows = []
+    for label, path in COMPARE:
+        b = [v for v in (dig(r, path) for r in before) if v is not None]
+        a = [v for v in (dig(r, path) for r in after) if v is not None]
+        if not b or not a:
+            continue
+        mb, ma = statistics.median(b), statistics.median(a)
+        change = round((ma - mb) / mb * 100, 1) if mb else None
+        rows.append((label, mb, min(b), max(b), ma, min(a), max(a), change))
+    return rows
+
+
+def compare_problems(before, after):
+    """What makes the two sets not comparable: machine, commit, run length, or a job
+    setting other than FLUSH_MS that differs."""
+    runs = before + after
+    out = []
+    for what, path in (("machine", ("machine", "id")), ("commit", ("machine", "git", "sha")),
+                       ("minutes", ("minutes",)), ("profile", ("profile",))):
+        seen = {str(dig(r, path)) for r in runs}
+        if len(seen) > 1:
+            out.append(f"{what} differs: {', '.join(sorted(seen))}")
+    if any(dig(r, ("machine", "git", "dirty")) for r in runs):
+        out.append("a run was taken on a dirty tree")
+    others = {json.dumps({k: v for k, v in (dig(r, ("stack", "flink_job")) or {}).items()
+                          if k != "FLUSH_MS"}, sort_keys=True) for r in runs}
+    if len(others) > 1:
+        out.append(f"job settings other than FLUSH_MS differ: {', '.join(sorted(others))}")
+    return out
+
+
 def flink_task_name(name):
     """Prometheus spells the chain with '_' for every punctuation mark; keep it short."""
     return re.sub(r"_+", " ", name).strip()
@@ -255,11 +344,18 @@ def pyspy_finish(procs, outdir):
     return out
 
 
+def job_settings():
+    r = subprocess.run(["docker", "inspect", "-f", "{{json .Config.Env}}", JOB_CONTAINER],
+                       capture_output=True, text=True, timeout=30)
+    return parse_job_settings(json.loads(r.stdout)) if r.returncode == 0 else None
+
+
 def stack_info():
     preload = psql("SHOW shared_preload_libraries")
     return {"compose_project": os.getenv("COMPOSE_PROJECT_NAME") or "pulse",
             "compose_files": os.getenv("COMPOSE_FILE") or "docker-compose.yml",
-            "shared_preload_libraries": preload[0][0] if preload else None}
+            "shared_preload_libraries": preload[0][0] if preload else None,
+            "flink_job": job_settings()}
 
 
 def fresh_stack():
@@ -333,6 +429,7 @@ def cmd_soak(a):
     pyspy_at = max(0.0, a.minutes * 30 - a.pyspy_s / 2)      # centred in the window
     pyspy = None
     t0 = db_now()
+    counters0 = parse_db_counters(psql(DB_COUNTERS_SQL))
     log(f"window opens: {a.minutes:g} min, a docker stats sample every {a.sample_s:g} s")
     samples, end = [], time.monotonic() + a.minutes * 60
     opened = time.monotonic()
@@ -346,6 +443,7 @@ def cmd_soak(a):
             log(f"{len(samples)} samples, {(end - time.monotonic()) / 60:.1f} min to go")
         time.sleep(max(0.0, a.sample_s - (time.monotonic() - tick)))
     t1 = db_now()
+    counters1 = parse_db_counters(psql(DB_COUNTERS_SQL))
     log(f"window closed; waiting {SETTLE_S} s for its last events to be stored")
     time.sleep(SETTLE_S)
 
@@ -357,7 +455,7 @@ def cmd_soak(a):
             "warmup_s": a.warmup_s, "fresh": a.fresh, "started": started.isoformat(timespec="seconds"),
             "machine": mach, "stack": info, "run_id": run_id,
             "window": {"from": round(t0, 3), "to": round(t1, 3), "s": round(t1 - t0, 1)},
-            "stages": stages, "mem": mem}
+            "stages": stages, "mem": mem, "db": counter_rates(counters0, counters1, t1 - t0)}
     if statements is not None:
         body["pg_stat_statements"] = statements
     if a.profile_tools:
@@ -391,6 +489,14 @@ def print_soak(body):
             print(f"  {name:<11} p50 {v['p50']:>7.3f}  p95 {v['p95']:>7.3f}  p99 {v['p99']:>7.3f}  "
                   f"max {v['max']:>7.3f} s")
     print_mem(body["mem"])
+    job = body.get("stack", {}).get("flink_job")
+    if job is not None:
+        print(f"  flink job            {', '.join(f'{k}={v}' for k, v in job.items()) or 'defaults'}")
+    db = body.get("db")
+    if db:
+        print(f"  db per s             {db['xact_commit']['per_s']:,.1f} commits, "
+              f"{db['tup_inserted']['per_s']:,.1f} rows inserted, {db['wal_sync']['per_s']:,.1f} WAL syncs, "
+              f"{db['wal_bytes']['per_s'] / 1024:,.1f} KiB WAL")
     for task, m in body.get("flink_tasks", {}).items():
         print(f"  flink {task[:60]:<60} busy {m.get('busyTimeMsPerSecond', 0):>5.0f}  "
               f"backpressured {m.get('backPressuredTimeMsPerSecond', 0):>5.0f} ms/s")
@@ -399,6 +505,20 @@ def print_soak(body):
     for proc, p in body.get("py_spy", {}).items():
         top = ", ".join(f"{f.split(' (')[0]} {pct}%" for f, pct in p.get("self_pct", [])[:3])
         print(f"  py-spy {proc:<28} {p.get('samples', 0):>6} samples  self: {top}")
+
+
+def cmd_compare(a):
+    load = lambda paths: [json.loads(pathlib.Path(p).read_text()) for p in paths]
+    before, after = load(a.before), load(a.after)
+    for problem in compare_problems(before, after):
+        print(f"  not comparable: {problem}")
+    flush = lambda rs: sorted({str(dig(r, ("stack", "flink_job", "FLUSH_MS")) or "default") for r in rs})
+    print(f"  {len(before)} before (FLUSH_MS {', '.join(flush(before))}), "
+          f"{len(after)} after (FLUSH_MS {', '.join(flush(after))}): median (min to max)")
+    for label, mb, lb, hb, ma, la, ha, change in compare(before, after):
+        pct = f"{change:+.1f} %" if change is not None else ""
+        print(f"  {label:<20} {mb:>11,.3f} ({lb:,.3f} to {hb:,.3f})   {ma:>11,.3f} ({la:,.3f} to {ha:,.3f})   {pct}")
+    return 1 if compare_problems(before, after) else 0
 
 
 def main(argv=None):
@@ -424,6 +544,10 @@ def main(argv=None):
     g.add_argument("--since", type=float, help="event-time window start, Unix seconds")
     g.add_argument("--until", type=float, help="event-time window end, Unix seconds")
 
+    c = sub.add_parser("compare", help="a before set of soak results against an after set")
+    c.add_argument("--before", nargs="+", required=True, help="result files")
+    c.add_argument("--after", nargs="+", required=True, help="result files")
+
     m = sub.add_parser("mem", help="memory of the running stack now")
     m.add_argument("--save", action="store_true", help="write a result file")
     m.add_argument("--name", default="")
@@ -432,7 +556,8 @@ def main(argv=None):
         p.add_argument("--allow-unknown-machine", action="store_true",
                        help="run on a machine that is not in machines.json (not for cited rows)")
     a = ap.parse_args(argv)
-    return {"machine": cmd_machine, "soak": cmd_soak, "stages": cmd_stages, "mem": cmd_mem}[a.cmd](a)
+    return {"machine": cmd_machine, "soak": cmd_soak, "stages": cmd_stages, "mem": cmd_mem,
+            "compare": cmd_compare}[a.cmd](a)
 
 
 if __name__ == "__main__":

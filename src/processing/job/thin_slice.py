@@ -9,7 +9,7 @@ Graph:
            -> JDBC upsert into device_state    (out-of-order guard)
            -> side output: JDBC insert into quality_events (late, duplicate, gap_pending, gap_closed)
 
-All JDBC sinks flush every 200 ms, on each checkpoint, or at 1,000 rows, whichever
+All JDBC sinks flush every 50 ms, on each checkpoint, or at 1,000 rows, whichever
 comes first (ADR-0003). Delivery is at-least-once; the upserts make a re-delivered
 event land on the same row (ADR-0002), so a restart stores no duplicate rows, and a
 quality_events row written again has the same key and is skipped.
@@ -48,7 +48,7 @@ CHECKPOINT_MS = int(os.environ.get("CHECKPOINT_MS", "10000"))
 JDBC_URL = os.environ.get("JDBC_URL", "jdbc:postgresql://timescaledb:5432/pulse")
 DB_USER = os.environ.get("DB_USER", "pulse")
 DB_PASSWORD = os.environ.get("POSTGRES_PASSWORD", "pulse")
-FLUSH_MS = int(os.environ.get("FLUSH_MS", "200"))      # PRC-02: flush on time, <= 200 ms
+FLUSH_MS = int(os.environ.get("FLUSH_MS", "50"))       # PRC-02: flush on time, <= 200 ms; 50 since REL-07 (M7)
 BATCH_ROWS = int(os.environ.get("BATCH_ROWS", "1000"))
 # PyFlink hands events to Python in bundles, by default up to 1 s each. With two
 # Python steps that adds up to ~2 s before the sink. 50 ms keeps it small.
