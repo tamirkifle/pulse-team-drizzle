@@ -17,7 +17,9 @@ Each pass (L-recon-live, docs/contracts/database.md "reconciliation"):
 The current run is the newest `run_started` of SOURCE_ID in the ingest ledger. A run
 ends at the next run's `run_started` (a profile change closes the run cleanly; /stop
 drops what the emulator still holds). The final pass runs SETTLE_S after that, so late
-events and pipeline delay are in; on a run with no next run it exits 2 (#19).
+events and pipeline delay are in; on a run with no next run it exits 2 (#19). A final
+pass that finishes upserts the run's `reconciliation_final` row, so the health view can
+tell a final count from the last live pass (#98); an exit 2 writes none.
 
 raw-events is read from the beginning (24 h retention) by a background consumer that
 keeps only (device, seq) per run, and per device the seq it had reached each second.
@@ -252,6 +254,15 @@ def one_pass(db, raw, run_id, final, last):
     return len(outcomes), n, written
 
 
+def write_final(db, run_id, expected, unaccounted):
+    """Upsert the run's reconciliation_final row (database.md); a re-run replaces it."""
+    db.execute(
+        "INSERT INTO reconciliation_final (source_id, run_id, finalized_at, expected, unaccounted) "
+        "VALUES (%s, %s, clock_timestamp(), %s, %s) ON CONFLICT (source_id, run_id) "
+        "DO UPDATE SET finalized_at = EXCLUDED.finalized_at, expected = EXCLUDED.expected, "
+        "unaccounted = EXCLUDED.unaccounted", (SOURCE_ID, run_id, expected, unaccounted))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--run", help="the run to reconcile (default: the current run)")
@@ -272,6 +283,7 @@ def main():
             raw = RawSeen()   # after the wait: it catches up to the topic's end as of now
             raw.caught_up.wait()
             total, n, _ = one_pass(db, raw, run_id, True, {})
+            write_final(db, run_id, total, n)
             print(f"{run_id}: {total} expected seqs, {n} unexplained (pipeline_loss + unexplained)")
             for o, c in db.execute("SELECT outcome, count(*) FROM reconciliation WHERE run_id = %s "
                                    "GROUP BY outcome ORDER BY outcome", (run_id,)):
