@@ -1,0 +1,10 @@
+engine	n	run	backlog_rows	rows_per_s	cpu/mem
+flink-pipeline	1	r-20261120-1359-714c4e	135835	2775	pulse-timescaledb:26%/231MiB pulse-flink-taskmanager:51%/879MiB pulse-flink-jobmanager:1%/578MiB 
+spark-slice	1	r-20261120-1359-714c4e	135835	6276	pulse-timescaledb:55%/257MiB pulse-flink-jobmanager:1%/580MiB pulse-spark:94%/756MiB 
+flink-pipeline	2	r-20261120-1417-87d8ce	135392	2345	pulse-timescaledb:24%/250MiB pulse-flink-taskmanager:52%/835MiB pulse-flink-jobmanager:1%/576MiB 
+spark-slice	2	r-20261120-1417-87d8ce	135392	6304	pulse-timescaledb:63%/266MiB pulse-flink-jobmanager:1%/576MiB pulse-spark:112%/770MiB 
+flink-pipeline	3	r-20261120-1435-40bc95	135731	2209	pulse-timescaledb:26%/314MiB pulse-flink-taskmanager:54%/827MiB pulse-flink-jobmanager:1%/611MiB 
+spark-slice	3	r-20261120-1435-40bc95	135731	6103	pulse-timescaledb:61%/338MiB pulse-flink-jobmanager:1%/611MiB pulse-spark:85%/720MiB 
+flink-slice	1	r-20261120-1455-7be679	143049	7127	pulse-timescaledb:60%/341MiB pulse-flink-taskmanager:21%/783MiB pulse-flink-jobmanager:4%/595MiB 
+flink-slice	2	r-20261120-1510-4f7f7e	140775	6943	pulse-timescaledb:66%/322MiB pulse-flink-taskmanager:20%/954MiB pulse-flink-jobmanager:4%/586MiB 
+flink-slice	3	r-20261120-1526-136615	140422	6680	pulse-timescaledb:66%/326MiB pulse-flink-taskmanager:21%/1005MiB pulse-flink-jobmanager:3%/590MiB 
