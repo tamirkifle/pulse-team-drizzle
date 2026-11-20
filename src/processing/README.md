@@ -305,6 +305,12 @@ make recon-final RUN=<run_id>       # every seq of the run, in its own container
 1 when something is, and 2 when the run has no next `run_started` yet (it is still streaming).
 After that, `/stop` only drops cooldown events, which nobody counts.
 
+On exit 0 or 1 it also upserts the run's row in `reconciliation_final` (`expected`,
+`unaccounted` = `pipeline_loss` + `unexplained`, `finalized_at`;
+[database](../../docs/contracts/database.md#reconciliation_final)), so the health view can
+tell a final count from the last live pass (#98). Running it again replaces the row. Exit 2
+writes none, so the run stays *not final*.
+
 **M1** ([test plan](../../docs/test-plan.md#m1-zero-unexplained-events)): `src/processing/reconciliation/m1.sh` runs it end to end and exits 0 when nothing is unexplained.
 
 Look at the result:
