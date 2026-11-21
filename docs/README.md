@@ -23,6 +23,7 @@ base underneath.**
 | [contracts/](contracts/README.md) | What exactly does each pod consume and produce at each seam? | The producing pod |
 | [emulator-behaviour.md](emulator-behaviour.md) | How does the source really behave, including what its docs leave out? | Ingestion |
 | [benchmarks.md](benchmarks.md) | Where does each number come from (machine, date, runs, script)? | Reliability/DevOps |
+| [results/](results/) | What did the measured success criteria show (M6, M7)? | The criterion's owners |
 | [test-plan.md](test-plan.md) | How do we prove each success criterion, F1/F2, the comparison and the improvement? | Reliability/DevOps (QA Lead) |
 | [runbook.md](runbook.md) | What are the rules for any measured run, and how do I tell "no data" cases apart? | Reliability/DevOps |
 | [risk-register.md](risk-register.md) | What could stop us, what is Plan B, and what triggers it? | Project Manager |
