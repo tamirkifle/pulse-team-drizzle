@@ -108,7 +108,7 @@
       "id": 2,
       "type": "stat",
       "title": "Unaccounted",
-      "description": "Must be 0. Follows the Run filter: pipeline_loss plus unexplained seqs in reconciliation for the run. For the current run it is updated every 60 s and shows stale when the last pass is older than 120 s, so a stopped job cannot show a false 0 (L-recon-live). A finished run shows its last pass, the final count once make recon-final has run. A run reconciliation never checked shows not reconciled.",
+      "description": "Must be 0. Follows the Run filter. For the current run: pipeline_loss plus unexplained seqs in reconciliation, updated every 60 s, and stale when the last pass is older than 120 s, so a stopped job cannot show a false 0 (L-recon-live). For a finished run: its final count from reconciliation_final once make recon-final has run, and not final until then (#98). A run reconciliation never checked shows not reconciled.",
       "datasource": {
         "type": "datasource",
         "uid": "-- Mixed --"
@@ -142,7 +142,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "SELECT CASE WHEN count(*) = 0 THEN -2\n            ELSE count(*) FILTER (WHERE outcome IN ('unexplained', 'pipeline_loss')) END::float AS value\nFROM reconciliation WHERE run_id = '$run'"
+          "rawSql": "WITH r AS (SELECT count(*) AS n,\n                  count(*) FILTER (WHERE outcome IN ('unexplained', 'pipeline_loss')) AS bad\n           FROM reconciliation WHERE run_id = '$run'),\n     cur AS (SELECT run_id FROM ingest_ledger WHERE event = 'run_started'\n             ORDER BY logged_at DESC LIMIT 1)\nSELECT (CASE\n  WHEN '$run' = (SELECT run_id FROM cur) THEN CASE WHEN r.n = 0 THEN -2 ELSE r.bad END\n  WHEN EXISTS (SELECT 1 FROM reconciliation_final WHERE run_id = '$run')\n    THEN (SELECT unaccounted FROM reconciliation_final WHERE run_id = '$run' LIMIT 1)\n  WHEN r.n = 0 THEN -2\n  ELSE -3 END)::float AS value\nFROM r"
         },
         {
           "refId": "C",
@@ -195,6 +195,10 @@
                 },
                 "-2": {
                   "text": "not reconciled",
+                  "color": "#8e8e8e"
+                },
+                "-3": {
+                  "text": "not final",
                   "color": "#8e8e8e"
                 }
               }
