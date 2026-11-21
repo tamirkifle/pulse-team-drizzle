@@ -1,0 +1,23 @@
+{
+  "host": "Tamirs-MacBook-Pro-3.local",
+  "cpu": "Apple M1 Pro",
+  "cores": 10,
+  "ram_bytes": 17179869184,
+  "os": "macOS 15.7.1",
+  "python": "3.14.7",
+  "docker": {
+    "cpus": 6,
+    "mem_bytes": 6212349952,
+    "engine": "29.6.1",
+    "kernel": "6.12.76-linuxkit",
+    "os": "Docker Desktop",
+    "arch": "aarch64",
+    "compose": "5.3.0"
+  },
+  "git": {
+    "sha": "2db086ade83f",
+    "dirty": false
+  },
+  "emulator_sha256": "7be2297631d3adb262199cc39a64dd45f2911689b9eebf8fa1c8481ee65522cc",
+  "id": "M-tamir"
+}
