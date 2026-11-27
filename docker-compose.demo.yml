@@ -1,0 +1,71 @@
+# REL-08: the Expo demo, an override so the core stack stays as the contracts define it:
+#
+#   make demo          (COMPOSE_FILE=docker-compose.yml:docker-compose.demo.yml)
+#
+# It adds two things, and nothing else changes:
+#   - demo-control: the endpoint behind the dashboard's buttons (src/reliability-devops/demo/).
+#     It runs only the drilled failures (F1, F2), their recovery steps, a new run and a reset.
+#   - Grafana's "Pulse Demo" dashboard, a Canvas pipeline view with those buttons, plus the
+#     vizActions feature flag that Canvas actions need in Grafana 11.6.
+#
+# demo-control holds the Docker socket, which is root on the Docker host. That is why its
+# port is published on 127.0.0.1 only (whatever BIND_ADDR says), why it takes a fixed list
+# of actions and nothing else, and why this file is never part of the default stack.
+services:
+  demo-control:
+    image: pulse-py:dev                # built by the connector service: pulsectl and psycopg
+    pull_policy: never
+    container_name: pulse-demo-control
+    command: ["python", "-u", "/pulse/src/reliability-devops/demo/control.py"]
+    depends_on:
+      emulator:         { condition: service_healthy }
+      kafka:            { condition: service_healthy }
+      timescaledb:      { condition: service_healthy }
+      prometheus:       { condition: service_healthy }
+      grafana:          { condition: service_healthy }
+      flink-jobmanager: { condition: service_healthy }
+    environment:
+      PORT: "9110"
+      DEMO_PROFILE: ${DEMO_PROFILE:-soak-200}
+      ALLOWED_ORIGINS: http://localhost:${GRAFANA_PORT:-3000},http://127.0.0.1:${GRAFANA_PORT:-3000}
+      GRAFANA_USER: admin
+      GRAFANA_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      PYTHONDONTWRITEBYTECODE: "1"
+      # pulsectl (run start, dlq replay), as the pulsectl service has them
+      EMULATOR_HOST: emulator
+      EMULATOR_CONTROL_PORT: "9001"
+      KAFKA_BOOTSTRAP: kafka:9092
+      LEDGER_TOPIC: ingest-ledger
+      RAW_TOPIC: raw-events
+      PGHOST: timescaledb
+      PGDATABASE: pulse
+      PGUSER: pulse
+      PGPASSWORD: ${POSTGRES_PASSWORD:-pulse}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # drill.py and the bench helpers, imported as they are, so the demo runs the drilled steps
+      - ./src:/pulse/src:ro
+      # F1 recovery edits the validator's alias map (ADR-0009), and puts it back after
+      - ./src/ingestion/validator:/pulse/src/ingestion/validator
+    ports:
+      - "127.0.0.1:${DEMO_CONTROL_PORT:-9110}:9110"
+    networks: [pulse]
+    mem_limit: 128m
+    cpus: 0.25
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:9110/healthz',timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  grafana:
+    environment:
+      GF_FEATURE_TOGGLES_ENABLE: vizActions
+      # The core provisioning stays where it is; this tree adds the demo folder to it.
+      GF_PATHS_PROVISIONING: /etc/grafana/provisioning-demo
+    volumes:
+      - ./src/storage-serving/grafana/provisioning/datasources:/etc/grafana/provisioning-demo/datasources:ro
+      - ./src/reliability-devops/demo/grafana/provisioning.yml:/etc/grafana/provisioning-demo/dashboards/dashboards.yml:ro
+      - ./src/reliability-devops/demo/grafana/dashboards:/etc/grafana/pulse-demo:ro

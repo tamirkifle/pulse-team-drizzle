@@ -1,0 +1,24 @@
+# REL-08: Grafana's dashboard providers when the demo override is on (docker-compose.demo.yml).
+# The first is the core one, unchanged (src/storage-serving/grafana/provisioning/dashboards/
+# dashboards.yml); the second adds the Pulse Demo dashboard in a folder of its own.
+apiVersion: 1
+providers:
+  - name: pulse
+    folder: Pulse
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 10
+    options:
+      path: /etc/grafana/provisioning/dashboards
+      foldersFromFilesStructure: false
+
+  - name: pulse-demo
+    folder: Pulse Demo
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 10
+    options:
+      path: /etc/grafana/pulse-demo
+      foldersFromFilesStructure: false

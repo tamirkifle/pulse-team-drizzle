@@ -14,6 +14,19 @@ up:              ## start the core stack and submit the thin-slice Flink job (on
 	$(COMPOSE) up -d --build
 	@$(MAKE) --no-print-directory ports
 
+demo:            ## REL-08: the core stack + the Pulse Demo dashboard and its F1/F2 buttons (DEMO_PROFILE=soak-200)
+	COMPOSE_FILE=docker-compose.yml:docker-compose.demo.yml $(COMPOSE) up -d --build
+	@echo "  demo       http://localhost:$${GRAFANA_PORT:-3000}/d/pulse-demo?kiosk   (admin/admin)"
+	@echo "  control    http://localhost:$${DEMO_CONTROL_PORT:-9110}/status"
+	@echo "  first run  press New run on the dashboard, or: make demo-run"
+
+demo-run:        ## REL-08: start a fresh DEMO_PROFILE run from the demo's control endpoint
+	@curl -sf -X POST -H 'X-Grafana-Action: 1' localhost:$${DEMO_CONTROL_PORT:-9110}/new-run && echo
+
+demo-off:        ## REL-08: back to the core stack (stops demo-control; Grafana without the demo)
+	COMPOSE_FILE=docker-compose.yml:docker-compose.demo.yml $(COMPOSE) stop demo-control
+	$(COMPOSE) up -d --build
+
 tools:           ## start the core stack plus the operator console
 	$(COMPOSE) --profile tools up -d --build
 	@echo "  console  http://localhost:$${CONSOLE_PORT:-8080}"

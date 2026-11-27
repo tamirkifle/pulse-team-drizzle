@@ -1,0 +1,5862 @@
+{
+  "uid": "pulse-demo",
+  "title": "Pulse Demo · live pipeline",
+  "tags": [
+    "pulse",
+    "demo"
+  ],
+  "description": "REL-08: the Expo demo. The pipeline as a diagram, with the F1 and F2 drills as buttons (docker-compose.demo.yml). Not one of the contract's views.",
+  "editable": false,
+  "graphTooltip": 1,
+  "refresh": "2s",
+  "schemaVersion": 39,
+  "version": 1,
+  "style": "dark",
+  "time": {
+    "from": "now-10m",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "1s",
+      "2s",
+      "5s",
+      "10s"
+    ]
+  },
+  "liveNow": false,
+  "fiscalYearStartMonth": 0,
+  "weekStart": "",
+  "templating": {
+    "list": [
+      {
+        "name": "control",
+        "type": "constant",
+        "hide": 2,
+        "skipUrlSync": true,
+        "label": "Demo control endpoint",
+        "query": "http://localhost:9110",
+        "description": "docker-compose.demo.yml publishes demo-control here (DEMO_CONTROL_PORT)."
+      }
+    ]
+  },
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      },
+      {
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "#f59e0b",
+        "name": "Demo steps",
+        "target": {
+          "type": "tags",
+          "tags": [
+            "pulse-demo"
+          ],
+          "matchAny": false,
+          "limit": 200
+        }
+      },
+      {
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(239, 68, 68, 0.35)",
+        "name": "Failure bands",
+        "target": {
+          "type": "tags",
+          "tags": [
+            "pulse-demo-band"
+          ],
+          "matchAny": false,
+          "limit": 50
+        }
+      }
+    ]
+  },
+  "links": [
+    {
+      "title": "Live view",
+      "type": "link",
+      "url": "/d/pulse-live",
+      "icon": "dashboard"
+    },
+    {
+      "title": "Trust and health",
+      "type": "link",
+      "url": "/d/pulse-trust",
+      "icon": "dashboard"
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "canvas",
+      "title": "",
+      "transparent": true,
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "gridPos": {
+        "h": 14,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(pulse_connector_lines_total[15s])) or on() vector(0)",
+          "legendFormat": "src_rate",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max(pulse_connector_connected) or on() vector(0)",
+          "legendFormat": "connected",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(min_over_time((kafka_consumergroup_lag{consumergroup=\"pulse-validator\"} >= 0)[30s:5s])) or on() vector(0)) / clamp_min(sum(rate(pulse_connector_lines_total[1m])), 1)",
+          "legendFormat": "raw_behind",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(pulse_validator_events_total[15s])) or on() vector(0)",
+          "legendFormat": "validated_rate",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(pulse_validator_events_total{result=\"valid\"}[15s])) or on() vector(0)",
+          "legendFormat": "valid_rate",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "F",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(pulse_validator_events_total{result=\"dlq\"}[15s])) or on() vector(0)",
+          "legendFormat": "dlq_rate",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "G",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(pulse_validator_events_total{result=\"dlq\"}[15s])) or on() vector(0)",
+          "legendFormat": "dlq_arrow",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "H",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(min_over_time((kafka_consumergroup_lag{consumergroup=\"prc-02-thin-slice\"} >= 0)[30s:5s])) or on() vector(0)) / clamp_min(sum(rate(pulse_connector_lines_total[1m])), 1)",
+          "legendFormat": "flink_behind",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "I",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(min(up{job=\"flink\"}) or on() vector(0)) * (1 + ((max(flink_jobmanager_job_uptime) > bool 0) or on() vector(0)))",
+          "legendFormat": "flink_state",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "J",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(flink_taskmanager_job_task_operator_numRecordsOutPerSecond{operator_name=\"Source:_valid_events\"}) or on() vector(0)",
+          "legendFormat": "flink_in_rate",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "K",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(flink_taskmanager_job_task_operator_numRecordsInPerSecond{operator_name=\"Sink:_telemetry\"}) or on() vector(0)",
+          "legendFormat": "stored_rate",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "L",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "timescaledb"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT round(extract(epoch FROM now() - max(ts))::numeric, 1) AS freshness, count(*) FILTER (WHERE run_id = (SELECT run_id FROM ingest_ledger WHERE event = 'run_started' ORDER BY logged_at DESC LIMIT 1)) AS run_devices FROM device_state"
+        },
+        {
+          "refId": "M",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "timescaledb"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT count(*) FILTER (WHERE replay_of IS NULL) AS dlq_run, count(*) FILTER (WHERE replayed_at IS NOT NULL) AS replayed_run, (SELECT run_id FROM ingest_ledger WHERE event = 'run_started' ORDER BY logged_at DESC LIMIT 1) AS run_id FROM dlq_events WHERE run_id = (SELECT run_id FROM ingest_ledger WHERE event = 'run_started' ORDER BY logged_at DESC LIMIT 1)"
+        },
+        {
+          "refId": "R0",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(pulse_connector_lines_total[15s])) or on() vector(0)",
+          "legendFormat": "a_src",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "R1",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(pulse_validator_events_total[15s])) or on() vector(0)",
+          "legendFormat": "a_validated",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "R2",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(pulse_validator_events_total{result=\"valid\"}[15s])) or on() vector(0)",
+          "legendFormat": "a_valid",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "R3",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(flink_taskmanager_job_task_operator_numRecordsOutPerSecond{operator_name=\"Source:_valid_events\"}) or on() vector(0)",
+          "legendFormat": "a_flink_in",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "R4",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(flink_taskmanager_job_task_operator_numRecordsInPerSecond{operator_name=\"Sink:_telemetry\"}) or on() vector(0)",
+          "legendFormat": "a_stored",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#f8fafc",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "a_src"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix:/s"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#ef4444",
+                      "value": null
+                    },
+                    {
+                      "color": "#22c55e",
+                      "value": 0.5
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 250
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "a_validated"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix:/s"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#ef4444",
+                      "value": null
+                    },
+                    {
+                      "color": "#22c55e",
+                      "value": 0.5
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 250
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "a_valid"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix:/s"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#ef4444",
+                      "value": null
+                    },
+                    {
+                      "color": "#22c55e",
+                      "value": 0.5
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 250
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "a_flink_in"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix:/s"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#ef4444",
+                      "value": null
+                    },
+                    {
+                      "color": "#22c55e",
+                      "value": 0.5
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 250
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "a_stored"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix:/s"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#ef4444",
+                      "value": null
+                    },
+                    {
+                      "color": "#22c55e",
+                      "value": 0.5
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 250
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "src_rate"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: ev/s"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#ef4444",
+                      "value": null
+                    },
+                    {
+                      "color": "#22c55e",
+                      "value": 0.5
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 250
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "validated_rate"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: ev/s"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#ef4444",
+                      "value": null
+                    },
+                    {
+                      "color": "#22c55e",
+                      "value": 0.5
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 250
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "valid_rate"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: ev/s"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#ef4444",
+                      "value": null
+                    },
+                    {
+                      "color": "#22c55e",
+                      "value": 0.5
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 250
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "flink_in_rate"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: ev/s"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#ef4444",
+                      "value": null
+                    },
+                    {
+                      "color": "#22c55e",
+                      "value": 0.5
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 250
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "stored_rate"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: ev/s"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#ef4444",
+                      "value": null
+                    },
+                    {
+                      "color": "#22c55e",
+                      "value": 0.5
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 250
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "dlq_rate"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: ev/s"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#22c55e",
+                      "value": null
+                    },
+                    {
+                      "color": "#f59e0b",
+                      "value": 0.05
+                    },
+                    {
+                      "color": "#ef4444",
+                      "value": 2
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 250
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "dlq_arrow"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix:/s"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#64748b",
+                      "value": null
+                    },
+                    {
+                      "color": "#ef4444",
+                      "value": 0.05
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 250
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "raw_behind"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: s"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#22c55e",
+                      "value": null
+                    },
+                    {
+                      "color": "#f59e0b",
+                      "value": 5
+                    },
+                    {
+                      "color": "#ef4444",
+                      "value": 15
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "flink_behind"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: s"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#22c55e",
+                      "value": null
+                    },
+                    {
+                      "color": "#f59e0b",
+                      "value": 12
+                    },
+                    {
+                      "color": "#ef4444",
+                      "value": 25
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "freshness"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: s"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#22c55e",
+                      "value": null
+                    },
+                    {
+                      "color": "#ef4444",
+                      "value": 5
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "run_devices"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#94a3b8",
+                      "value": null
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "dlq_run"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#22c55e",
+                      "value": null
+                    },
+                    {
+                      "color": "#f59e0b",
+                      "value": 1
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "replayed_run"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#94a3b8",
+                      "value": null
+                    },
+                    {
+                      "color": "#38bdf8",
+                      "value": 1
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "run_id"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#94a3b8",
+                      "value": null
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "connected"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "disconnected",
+                        "color": "#ef4444",
+                        "index": 0
+                      },
+                      "1": {
+                        "text": "connected",
+                        "color": "#22c55e",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#ef4444",
+                      "value": null
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "flink_state"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "DOWN",
+                        "color": "#ef4444",
+                        "index": 0
+                      },
+                      "1": {
+                        "text": "RESTORING",
+                        "color": "#f59e0b",
+                        "index": 1
+                      },
+                      "2": {
+                        "text": "RUNNING",
+                        "color": "#22c55e",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#ef4444",
+                      "value": null
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "inlineEditing": false,
+        "showAdvancedTypes": true,
+        "panZoom": false,
+        "infinitePan": false,
+        "root": {
+          "type": "frame",
+          "name": "Pipeline",
+          "elements": [
+            {
+              "type": "text",
+              "name": "Pulse · the pipeline, live (title)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "Pulse · the pipeline, live"
+                },
+                "size": 22,
+                "color": {
+                  "fixed": "#f8fafc"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 1.493,
+                "right": 46.269,
+                "top": 2.5,
+                "bottom": 89.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "How to read it",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "Each box is a stage. Its colour is its health, from Prometheus and TimescaleDB; each arrow is events per second."
+                },
+                "size": 12,
+                "color": {
+                  "fixed": "#94a3b8"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 1.493,
+                "right": 31.343,
+                "top": 10.5,
+                "bottom": 84.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "Current run (label)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "current run"
+                },
+                "size": 11,
+                "color": {
+                  "fixed": "#94a3b8"
+                },
+                "align": "right",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 73.881,
+                "right": 3.731,
+                "top": 3.5,
+                "bottom": 92.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "metric-value",
+              "name": "Current run: the newest run_started in ingest_ledger",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "run_id",
+                  "fixed": ""
+                },
+                "size": 14,
+                "color": {
+                  "fixed": "#f8fafc"
+                },
+                "align": "right",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 73.881,
+                "right": 3.731,
+                "top": 7.5,
+                "bottom": 87.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "Legend: failing",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "failing"
+                },
+                "size": 12,
+                "color": {
+                  "fixed": "#94a3b8"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 94.03,
+                "right": 1.493,
+                "top": 80.5,
+                "bottom": 14.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "Legend: failing (dot)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "●"
+                },
+                "size": 13,
+                "color": {
+                  "fixed": "#ef4444"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 92.836,
+                "right": 6.119,
+                "top": 80.5,
+                "bottom": 14.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "Legend: degraded",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "degraded"
+                },
+                "size": 12,
+                "color": {
+                  "fixed": "#94a3b8"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 87.313,
+                "right": 8.209,
+                "top": 80.5,
+                "bottom": 14.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "Legend: degraded (dot)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "●"
+                },
+                "size": 13,
+                "color": {
+                  "fixed": "#f59e0b"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 86.119,
+                "right": 12.836,
+                "top": 80.5,
+                "bottom": 14.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "Legend: healthy",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "healthy"
+                },
+                "size": 12,
+                "color": {
+                  "fixed": "#94a3b8"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 80.597,
+                "right": 14.925,
+                "top": 80.5,
+                "bottom": 14.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "Legend: healthy (dot)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "●"
+                },
+                "size": 13,
+                "color": {
+                  "fixed": "#22c55e"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 79.403,
+                "right": 19.552,
+                "top": 80.5,
+                "bottom": 14.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "rectangle",
+              "name": "Emulator: lines per second read from the stream (pulse_connector_lines_total)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": ""
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#f8fafc"
+                }
+              },
+              "placement": {
+                "left": 1.493,
+                "right": 87.91,
+                "top": 21.0,
+                "bottom": 52.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "#0f172a"
+                }
+              },
+              "border": {
+                "color": {
+                  "field": "src_rate",
+                  "fixed": "#64748b"
+                },
+                "width": 2,
+                "radius": 10
+              },
+              "connections": [
+                {
+                  "source": {
+                    "x": 1,
+                    "y": 0
+                  },
+                  "target": {
+                    "x": -1,
+                    "y": 0
+                  },
+                  "targetName": "Connector: the connector's TCP connection (pulse_connector_connected)",
+                  "path": "straight",
+                  "color": {
+                    "field": "a_src",
+                    "fixed": "#64748b"
+                  },
+                  "size": {
+                    "field": "a_src",
+                    "fixed": 2,
+                    "min": 1.5,
+                    "max": 3
+                  },
+                  "lineStyle": {
+                    "style": "dashed",
+                    "animate": true
+                  },
+                  "direction": "forward",
+                  "vertices": []
+                }
+              ],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "rectangle",
+              "name": "Emulator (status bar)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": ""
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#f8fafc"
+                }
+              },
+              "placement": {
+                "left": 2.537,
+                "right": 88.955,
+                "top": 22.0,
+                "bottom": 77.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "field": "src_rate",
+                  "fixed": "#64748b"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0,
+                "radius": 2
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "icon",
+              "name": "Emulator (icon)",
+              "config": {
+                "path": {
+                  "mode": "fixed",
+                  "fixed": "img/icons/unicons/heart-rate.svg"
+                },
+                "fill": {
+                  "fixed": "#94a3b8"
+                }
+              },
+              "placement": {
+                "left": 2.388,
+                "right": 95.97,
+                "top": 25.0,
+                "bottom": 69.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "Emulator (name)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "Emulator"
+                },
+                "size": 15,
+                "color": {
+                  "fixed": "#f8fafc"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 4.478,
+                "right": 88.358,
+                "top": 24.5,
+                "bottom": 69.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "Emulator: wearables · TCP",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "wearables · TCP"
+                },
+                "size": 11,
+                "color": {
+                  "fixed": "#94a3b8"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 2.388,
+                "right": 88.507,
+                "top": 31.0,
+                "bottom": 64.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "metric-value",
+              "name": "Emulator now: lines per second read from the stream (pulse_connector_lines_total)",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "src_rate",
+                  "fixed": ""
+                },
+                "size": 17,
+                "color": {
+                  "field": "src_rate",
+                  "fixed": "#f8fafc"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 2.388,
+                "right": 88.507,
+                "top": 36.0,
+                "bottom": 58.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "metric-value",
+              "name": "Emulator: devices in this run (device_state)",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "run_devices",
+                  "fixed": ""
+                },
+                "size": 12,
+                "color": {
+                  "fixed": "#f8fafc"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 2.388,
+                "right": 88.507,
+                "top": 41.5,
+                "bottom": 53.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "Emulator (devices)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "devices"
+                },
+                "size": 11,
+                "color": {
+                  "fixed": "#94a3b8"
+                },
+                "align": "right",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 2.388,
+                "right": 88.806,
+                "top": 41.5,
+                "bottom": 53.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "rectangle",
+              "name": "Connector: the connector's TCP connection (pulse_connector_connected)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": ""
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#f8fafc"
+                }
+              },
+              "placement": {
+                "left": 15.896,
+                "right": 73.507,
+                "top": 21.0,
+                "bottom": 52.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "#0f172a"
+                }
+              },
+              "border": {
+                "color": {
+                  "field": "connected",
+                  "fixed": "#64748b"
+                },
+                "width": 2,
+                "radius": 10
+              },
+              "connections": [
+                {
+                  "source": {
+                    "x": 1,
+                    "y": 0
+                  },
+                  "target": {
+                    "x": -1,
+                    "y": 0
+                  },
+                  "targetName": "raw-events: seconds of events the validator is behind (its lag over the ingest rate)",
+                  "path": "straight",
+                  "color": {
+                    "field": "a_src",
+                    "fixed": "#64748b"
+                  },
+                  "size": {
+                    "field": "a_src",
+                    "fixed": 2,
+                    "min": 1.5,
+                    "max": 3
+                  },
+                  "lineStyle": {
+                    "style": "dashed",
+                    "animate": true
+                  },
+                  "direction": "forward",
+                  "vertices": []
+                }
+              ],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "rectangle",
+              "name": "Connector (status bar)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": ""
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#f8fafc"
+                }
+              },
+              "placement": {
+                "left": 16.94,
+                "right": 74.552,
+                "top": 22.0,
+                "bottom": 77.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "field": "connected",
+                  "fixed": "#64748b"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0,
+                "radius": 2
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "icon",
+              "name": "Connector (icon)",
+              "config": {
+                "path": {
+                  "mode": "fixed",
+                  "fixed": "img/icons/unicons/plug.svg"
+                },
+                "fill": {
+                  "fixed": "#94a3b8"
+                }
+              },
+              "placement": {
+                "left": 16.791,
+                "right": 81.567,
+                "top": 25.0,
+                "bottom": 69.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "Connector (name)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "Connector"
+                },
+                "size": 15,
+                "color": {
+                  "fixed": "#f8fafc"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 18.881,
+                "right": 73.955,
+                "top": 24.5,
+                "bottom": 69.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "Connector: reads the stream",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "reads the stream"
+                },
+                "size": 11,
+                "color": {
+                  "fixed": "#94a3b8"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 16.791,
+                "right": 74.104,
+                "top": 31.0,
+                "bottom": 64.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "metric-value",
+              "name": "Connector now: the connector's TCP connection (pulse_connector_connected)",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "connected",
+                  "fixed": ""
+                },
+                "size": 17,
+                "color": {
+                  "field": "connected",
+                  "fixed": "#f8fafc"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 16.791,
+                "right": 74.104,
+                "top": 36.0,
+                "bottom": 58.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "metric-value",
+              "name": "Connector: events per second",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "src_rate",
+                  "fixed": ""
+                },
+                "size": 12,
+                "color": {
+                  "fixed": "#f8fafc"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 16.791,
+                "right": 74.104,
+                "top": 41.5,
+                "bottom": 53.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "rectangle",
+              "name": "raw-events: seconds of events the validator is behind (its lag over the ingest rate)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": ""
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#f8fafc"
+                }
+              },
+              "placement": {
+                "left": 30.299,
+                "right": 59.104,
+                "top": 21.0,
+                "bottom": 52.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "#111c33"
+                }
+              },
+              "border": {
+                "color": {
+                  "field": "raw_behind",
+                  "fixed": "#64748b"
+                },
+                "width": 2,
+                "radius": 30
+              },
+              "connections": [
+                {
+                  "source": {
+                    "x": 1,
+                    "y": 0
+                  },
+                  "target": {
+                    "x": -1,
+                    "y": 0
+                  },
+                  "targetName": "Validator: events per second sent to the DLQ (pulse_validator_events_total)",
+                  "path": "straight",
+                  "color": {
+                    "field": "a_validated",
+                    "fixed": "#64748b"
+                  },
+                  "size": {
+                    "field": "a_validated",
+                    "fixed": 2,
+                    "min": 1.5,
+                    "max": 3
+                  },
+                  "lineStyle": {
+                    "style": "dashed",
+                    "animate": true
+                  },
+                  "direction": "forward",
+                  "vertices": []
+                }
+              ],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "rectangle",
+              "name": "raw-events (status bar)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": ""
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#f8fafc"
+                }
+              },
+              "placement": {
+                "left": 31.343,
+                "right": 60.149,
+                "top": 22.0,
+                "bottom": 77.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "field": "raw_behind",
+                  "fixed": "#64748b"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0,
+                "radius": 2
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "icon",
+              "name": "raw-events (icon)",
+              "config": {
+                "path": {
+                  "mode": "fixed",
+                  "fixed": "img/icons/unicons/layer-group.svg"
+                },
+                "fill": {
+                  "fixed": "#94a3b8"
+                }
+              },
+              "placement": {
+                "left": 31.194,
+                "right": 67.164,
+                "top": 25.0,
+                "bottom": 69.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "raw-events (name)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "raw-events"
+                },
+                "size": 15,
+                "color": {
+                  "fixed": "#f8fafc"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 33.284,
+                "right": 59.552,
+                "top": 24.5,
+                "bottom": 69.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "raw-events: Kafka topic",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "Kafka topic"
+                },
+                "size": 11,
+                "color": {
+                  "fixed": "#94a3b8"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 31.194,
+                "right": 59.701,
+                "top": 31.0,
+                "bottom": 64.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "metric-value",
+              "name": "raw-events now: seconds of events the validator is behind (its lag over the ingest rate)",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "raw_behind",
+                  "fixed": ""
+                },
+                "size": 17,
+                "color": {
+                  "field": "raw_behind",
+                  "fixed": "#f8fafc"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 31.194,
+                "right": 59.701,
+                "top": 36.0,
+                "bottom": 58.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "raw-events (behind)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "behind"
+                },
+                "size": 11,
+                "color": {
+                  "fixed": "#94a3b8"
+                },
+                "align": "right",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 31.194,
+                "right": 60.0,
+                "top": 36.0,
+                "bottom": 58.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "rectangle",
+              "name": "Validator: events per second sent to the DLQ (pulse_validator_events_total)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": ""
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#f8fafc"
+                }
+              },
+              "placement": {
+                "left": 44.701,
+                "right": 44.701,
+                "top": 21.0,
+                "bottom": 52.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "#0f172a"
+                }
+              },
+              "border": {
+                "color": {
+                  "field": "dlq_rate",
+                  "fixed": "#64748b"
+                },
+                "width": 2,
+                "radius": 10
+              },
+              "connections": [
+                {
+                  "source": {
+                    "x": 1,
+                    "y": 0
+                  },
+                  "target": {
+                    "x": -1,
+                    "y": 0
+                  },
+                  "targetName": "valid-events: seconds of events Flink is behind (its lag, 30 s floor, over the ingest rate)",
+                  "path": "straight",
+                  "color": {
+                    "field": "a_valid",
+                    "fixed": "#64748b"
+                  },
+                  "size": {
+                    "field": "a_valid",
+                    "fixed": 2,
+                    "min": 1.5,
+                    "max": 3
+                  },
+                  "lineStyle": {
+                    "style": "dashed",
+                    "animate": true
+                  },
+                  "direction": "forward",
+                  "vertices": []
+                },
+                {
+                  "source": {
+                    "x": 0,
+                    "y": -1
+                  },
+                  "target": {
+                    "x": 0,
+                    "y": 1
+                  },
+                  "targetName": "DLQ: rows this run, each bad line once (dlq_events)",
+                  "path": "straight",
+                  "color": {
+                    "field": "dlq_arrow",
+                    "fixed": "#64748b"
+                  },
+                  "size": {
+                    "field": "dlq_arrow",
+                    "fixed": 2,
+                    "min": 1.5,
+                    "max": 3
+                  },
+                  "lineStyle": {
+                    "style": "dashed",
+                    "animate": true
+                  },
+                  "direction": "forward",
+                  "vertices": []
+                }
+              ],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "rectangle",
+              "name": "Validator (status bar)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": ""
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#f8fafc"
+                }
+              },
+              "placement": {
+                "left": 45.746,
+                "right": 45.746,
+                "top": 22.0,
+                "bottom": 77.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "field": "dlq_rate",
+                  "fixed": "#64748b"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0,
+                "radius": 2
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "icon",
+              "name": "Validator (icon)",
+              "config": {
+                "path": {
+                  "mode": "fixed",
+                  "fixed": "img/icons/unicons/shield-check.svg"
+                },
+                "fill": {
+                  "fixed": "#94a3b8"
+                }
+              },
+              "placement": {
+                "left": 45.597,
+                "right": 52.761,
+                "top": 25.0,
+                "bottom": 69.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "Validator (name)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "Validator"
+                },
+                "size": 15,
+                "color": {
+                  "fixed": "#f8fafc"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 47.687,
+                "right": 45.149,
+                "top": 24.5,
+                "bottom": 69.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "Validator: schema.json rules",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "schema.json rules"
+                },
+                "size": 11,
+                "color": {
+                  "fixed": "#94a3b8"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 45.597,
+                "right": 45.299,
+                "top": 31.0,
+                "bottom": 64.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "metric-value",
+              "name": "Validator now: events per second sent to the DLQ (pulse_validator_events_total)",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "dlq_rate",
+                  "fixed": ""
+                },
+                "size": 17,
+                "color": {
+                  "field": "dlq_rate",
+                  "fixed": "#f8fafc"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 45.597,
+                "right": 45.299,
+                "top": 36.0,
+                "bottom": 58.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "Validator (to DLQ)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "to DLQ"
+                },
+                "size": 11,
+                "color": {
+                  "fixed": "#94a3b8"
+                },
+                "align": "right",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 45.597,
+                "right": 45.597,
+                "top": 36.0,
+                "bottom": 58.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "metric-value",
+              "name": "Validator: valid per second",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "valid_rate",
+                  "fixed": ""
+                },
+                "size": 12,
+                "color": {
+                  "fixed": "#f8fafc"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 45.597,
+                "right": 45.299,
+                "top": 41.5,
+                "bottom": 53.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "Validator (valid)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "valid"
+                },
+                "size": 11,
+                "color": {
+                  "fixed": "#94a3b8"
+                },
+                "align": "right",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 45.597,
+                "right": 45.597,
+                "top": 41.5,
+                "bottom": 53.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "rectangle",
+              "name": "valid-events: seconds of events Flink is behind (its lag, 30 s floor, over the ingest rate)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": ""
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#f8fafc"
+                }
+              },
+              "placement": {
+                "left": 59.104,
+                "right": 30.299,
+                "top": 21.0,
+                "bottom": 52.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "#111c33"
+                }
+              },
+              "border": {
+                "color": {
+                  "field": "flink_behind",
+                  "fixed": "#64748b"
+                },
+                "width": 2,
+                "radius": 30
+              },
+              "connections": [
+                {
+                  "source": {
+                    "x": 1,
+                    "y": 0
+                  },
+                  "target": {
+                    "x": -1,
+                    "y": 0
+                  },
+                  "targetName": "Flink: TaskManager scraped and the job running (Flink's reporter)",
+                  "path": "straight",
+                  "color": {
+                    "field": "a_flink_in",
+                    "fixed": "#64748b"
+                  },
+                  "size": {
+                    "field": "a_flink_in",
+                    "fixed": 2,
+                    "min": 1.5,
+                    "max": 3
+                  },
+                  "lineStyle": {
+                    "style": "dashed",
+                    "animate": true
+                  },
+                  "direction": "forward",
+                  "vertices": []
+                }
+              ],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "rectangle",
+              "name": "valid-events (status bar)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": ""
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#f8fafc"
+                }
+              },
+              "placement": {
+                "left": 60.149,
+                "right": 31.343,
+                "top": 22.0,
+                "bottom": 77.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "field": "flink_behind",
+                  "fixed": "#64748b"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0,
+                "radius": 2
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "icon",
+              "name": "valid-events (icon)",
+              "config": {
+                "path": {
+                  "mode": "fixed",
+                  "fixed": "img/icons/unicons/layer-group.svg"
+                },
+                "fill": {
+                  "fixed": "#94a3b8"
+                }
+              },
+              "placement": {
+                "left": 60.0,
+                "right": 38.358,
+                "top": 25.0,
+                "bottom": 69.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "valid-events (name)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "valid-events"
+                },
+                "size": 15,
+                "color": {
+                  "fixed": "#f8fafc"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 62.09,
+                "right": 30.746,
+                "top": 24.5,
+                "bottom": 69.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "valid-events: Kafka topic",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "Kafka topic"
+                },
+                "size": 11,
+                "color": {
+                  "fixed": "#94a3b8"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 60.0,
+                "right": 30.896,
+                "top": 31.0,
+                "bottom": 64.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "metric-value",
+              "name": "valid-events now: seconds of events Flink is behind (its lag, 30 s floor, over the ingest rate)",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "flink_behind",
+                  "fixed": ""
+                },
+                "size": 17,
+                "color": {
+                  "field": "flink_behind",
+                  "fixed": "#f8fafc"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 60.0,
+                "right": 30.896,
+                "top": 36.0,
+                "bottom": 58.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "valid-events (behind)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "behind"
+                },
+                "size": 11,
+                "color": {
+                  "fixed": "#94a3b8"
+                },
+                "align": "right",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 60.0,
+                "right": 31.194,
+                "top": 36.0,
+                "bottom": 58.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "rectangle",
+              "name": "Flink: TaskManager scraped and the job running (Flink's reporter)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": ""
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#f8fafc"
+                }
+              },
+              "placement": {
+                "left": 73.507,
+                "right": 15.896,
+                "top": 21.0,
+                "bottom": 52.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "#0f172a"
+                }
+              },
+              "border": {
+                "color": {
+                  "field": "flink_state",
+                  "fixed": "#64748b"
+                },
+                "width": 2,
+                "radius": 10
+              },
+              "connections": [
+                {
+                  "source": {
+                    "x": 1,
+                    "y": 0
+                  },
+                  "target": {
+                    "x": -1,
+                    "y": 0
+                  },
+                  "targetName": "TimescaleDB: now() - max(ts) in device_state: the live view's Freshness, 5 s budget",
+                  "path": "straight",
+                  "color": {
+                    "field": "a_stored",
+                    "fixed": "#64748b"
+                  },
+                  "size": {
+                    "field": "a_stored",
+                    "fixed": 2,
+                    "min": 1.5,
+                    "max": 3
+                  },
+                  "lineStyle": {
+                    "style": "dashed",
+                    "animate": true
+                  },
+                  "direction": "forward",
+                  "vertices": []
+                }
+              ],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "rectangle",
+              "name": "Flink (status bar)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": ""
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#f8fafc"
+                }
+              },
+              "placement": {
+                "left": 74.552,
+                "right": 16.94,
+                "top": 22.0,
+                "bottom": 77.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "field": "flink_state",
+                  "fixed": "#64748b"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0,
+                "radius": 2
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "icon",
+              "name": "Flink (icon)",
+              "config": {
+                "path": {
+                  "mode": "fixed",
+                  "fixed": "img/icons/unicons/bolt.svg"
+                },
+                "fill": {
+                  "fixed": "#94a3b8"
+                }
+              },
+              "placement": {
+                "left": 74.403,
+                "right": 23.955,
+                "top": 25.0,
+                "bottom": 69.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "Flink (name)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "Flink"
+                },
+                "size": 15,
+                "color": {
+                  "fixed": "#f8fafc"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 76.493,
+                "right": 16.343,
+                "top": 24.5,
+                "bottom": 69.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "Flink: dedupe · gaps",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "dedupe · gaps"
+                },
+                "size": 11,
+                "color": {
+                  "fixed": "#94a3b8"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 74.403,
+                "right": 16.493,
+                "top": 31.0,
+                "bottom": 64.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "metric-value",
+              "name": "Flink now: TaskManager scraped and the job running (Flink's reporter)",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "flink_state",
+                  "fixed": ""
+                },
+                "size": 17,
+                "color": {
+                  "field": "flink_state",
+                  "fixed": "#f8fafc"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 74.403,
+                "right": 16.493,
+                "top": 36.0,
+                "bottom": 58.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "metric-value",
+              "name": "Flink: in per second",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "flink_in_rate",
+                  "fixed": ""
+                },
+                "size": 12,
+                "color": {
+                  "fixed": "#f8fafc"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 74.403,
+                "right": 16.493,
+                "top": 41.5,
+                "bottom": 53.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "Flink (in)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "in"
+                },
+                "size": 11,
+                "color": {
+                  "fixed": "#94a3b8"
+                },
+                "align": "right",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 74.403,
+                "right": 16.791,
+                "top": 41.5,
+                "bottom": 53.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "rectangle",
+              "name": "TimescaleDB: now() - max(ts) in device_state: the live view's Freshness, 5 s budget",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": ""
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#f8fafc"
+                }
+              },
+              "placement": {
+                "left": 87.91,
+                "right": 1.493,
+                "top": 21.0,
+                "bottom": 52.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "#0f172a"
+                }
+              },
+              "border": {
+                "color": {
+                  "field": "freshness",
+                  "fixed": "#64748b"
+                },
+                "width": 2,
+                "radius": 10
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "rectangle",
+              "name": "TimescaleDB (status bar)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": ""
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#f8fafc"
+                }
+              },
+              "placement": {
+                "left": 88.955,
+                "right": 2.537,
+                "top": 22.0,
+                "bottom": 77.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "field": "freshness",
+                  "fixed": "#64748b"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0,
+                "radius": 2
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "icon",
+              "name": "TimescaleDB (icon)",
+              "config": {
+                "path": {
+                  "mode": "fixed",
+                  "fixed": "img/icons/unicons/database.svg"
+                },
+                "fill": {
+                  "fixed": "#94a3b8"
+                }
+              },
+              "placement": {
+                "left": 88.806,
+                "right": 9.552,
+                "top": 25.0,
+                "bottom": 69.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "TimescaleDB (name)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "TimescaleDB"
+                },
+                "size": 15,
+                "color": {
+                  "fixed": "#f8fafc"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 90.896,
+                "right": 1.94,
+                "top": 24.5,
+                "bottom": 69.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "TimescaleDB: live view freshness",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "live view freshness"
+                },
+                "size": 11,
+                "color": {
+                  "fixed": "#94a3b8"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 88.806,
+                "right": 2.09,
+                "top": 31.0,
+                "bottom": 64.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "metric-value",
+              "name": "TimescaleDB now: now() - max(ts) in device_state: the live view's Freshness, 5 s budget",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "freshness",
+                  "fixed": ""
+                },
+                "size": 17,
+                "color": {
+                  "field": "freshness",
+                  "fixed": "#f8fafc"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 88.806,
+                "right": 2.09,
+                "top": 36.0,
+                "bottom": 58.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "TimescaleDB (fresh)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "fresh"
+                },
+                "size": 11,
+                "color": {
+                  "fixed": "#94a3b8"
+                },
+                "align": "right",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 88.806,
+                "right": 2.388,
+                "top": 36.0,
+                "bottom": 58.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "metric-value",
+              "name": "TimescaleDB: stored per second",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "stored_rate",
+                  "fixed": ""
+                },
+                "size": 12,
+                "color": {
+                  "fixed": "#f8fafc"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 88.806,
+                "right": 2.09,
+                "top": 41.5,
+                "bottom": 53.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "TimescaleDB (stored)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "stored"
+                },
+                "size": 11,
+                "color": {
+                  "fixed": "#94a3b8"
+                },
+                "align": "right",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 88.806,
+                "right": 2.388,
+                "top": 41.5,
+                "bottom": 53.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "metric-value",
+              "name": "Emulator to Connector: events per second",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "a_src",
+                  "fixed": ""
+                },
+                "size": 12,
+                "color": {
+                  "field": "a_src",
+                  "fixed": "#f8fafc"
+                },
+                "align": "center",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 12.239,
+                "right": 84.254,
+                "top": 27.0,
+                "bottom": 68.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "metric-value",
+              "name": "Connector to raw-events: events per second",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "a_src",
+                  "fixed": ""
+                },
+                "size": 12,
+                "color": {
+                  "field": "a_src",
+                  "fixed": "#f8fafc"
+                },
+                "align": "center",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 26.642,
+                "right": 69.851,
+                "top": 27.0,
+                "bottom": 68.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "metric-value",
+              "name": "raw-events to Validator: events per second",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "a_validated",
+                  "fixed": ""
+                },
+                "size": 12,
+                "color": {
+                  "field": "a_validated",
+                  "fixed": "#f8fafc"
+                },
+                "align": "center",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 41.045,
+                "right": 55.448,
+                "top": 27.0,
+                "bottom": 68.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "metric-value",
+              "name": "Validator to valid-events: events per second",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "a_valid",
+                  "fixed": ""
+                },
+                "size": 12,
+                "color": {
+                  "field": "a_valid",
+                  "fixed": "#f8fafc"
+                },
+                "align": "center",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 55.448,
+                "right": 41.045,
+                "top": 27.0,
+                "bottom": 68.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "metric-value",
+              "name": "valid-events to Flink: events per second",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "a_flink_in",
+                  "fixed": ""
+                },
+                "size": 12,
+                "color": {
+                  "field": "a_flink_in",
+                  "fixed": "#f8fafc"
+                },
+                "align": "center",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 69.851,
+                "right": 26.642,
+                "top": 27.0,
+                "bottom": 68.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "metric-value",
+              "name": "Flink to TimescaleDB: events per second",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "a_stored",
+                  "fixed": ""
+                },
+                "size": 12,
+                "color": {
+                  "field": "a_stored",
+                  "fixed": "#f8fafc"
+                },
+                "align": "center",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 84.254,
+                "right": 12.239,
+                "top": 27.0,
+                "bottom": 68.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "rectangle",
+              "name": "DLQ: rows this run, each bad line once (dlq_events)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": ""
+                },
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#f8fafc"
+                }
+              },
+              "placement": {
+                "left": 44.701,
+                "right": 44.701,
+                "top": 59.0,
+                "bottom": 21.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "#0f172a"
+                }
+              },
+              "border": {
+                "color": {
+                  "field": "dlq_run",
+                  "fixed": "#64748b"
+                },
+                "width": 2,
+                "radius": 10
+              },
+              "connections": [
+                {
+                  "source": {
+                    "x": -1,
+                    "y": 0
+                  },
+                  "target": {
+                    "x": 0,
+                    "y": -1
+                  },
+                  "targetName": "raw-events: seconds of events the validator is behind (its lag over the ingest rate)",
+                  "path": "straight",
+                  "color": {
+                    "fixed": "#38bdf8"
+                  },
+                  "size": {
+                    "fixed": 2,
+                    "min": 2,
+                    "max": 2
+                  },
+                  "lineStyle": {
+                    "style": "dotted",
+                    "animate": false
+                  },
+                  "direction": "forward",
+                  "vertices": [
+                    {
+                      "x": 1,
+                      "y": 0
+                    }
+                  ]
+                }
+              ],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "icon",
+              "name": "DLQ (icon)",
+              "config": {
+                "path": {
+                  "mode": "fixed",
+                  "fixed": "img/icons/unicons/exclamation-triangle.svg"
+                },
+                "fill": {
+                  "fixed": "#94a3b8"
+                }
+              },
+              "placement": {
+                "left": 45.597,
+                "right": 52.91,
+                "top": 62.0,
+                "bottom": 33.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "DLQ (name)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "DLQ"
+                },
+                "size": 15,
+                "color": {
+                  "fixed": "#f8fafc"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 47.537,
+                "right": 45.149,
+                "top": 61.25,
+                "bottom": 32.25
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "metric-value",
+              "name": "DLQ: rows this run (replays not counted)",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "dlq_run",
+                  "fixed": ""
+                },
+                "size": 16,
+                "color": {
+                  "field": "dlq_run",
+                  "fixed": "#f8fafc"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 45.597,
+                "right": 45.299,
+                "top": 68.5,
+                "bottom": 26.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "DLQ (this run)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "this run"
+                },
+                "size": 11,
+                "color": {
+                  "fixed": "#94a3b8"
+                },
+                "align": "right",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 45.597,
+                "right": 45.597,
+                "top": 68.5,
+                "bottom": 26.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "metric-value",
+              "name": "DLQ: rows replayed by pulsectl dlq replay",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "replayed_run",
+                  "fixed": ""
+                },
+                "size": 12,
+                "color": {
+                  "fixed": "#f8fafc"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 45.597,
+                "right": 45.299,
+                "top": 73.5,
+                "bottom": 22.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "DLQ (replayed)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "replayed"
+                },
+                "size": 11,
+                "color": {
+                  "fixed": "#94a3b8"
+                },
+                "align": "right",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 45.597,
+                "right": 45.597,
+                "top": 73.5,
+                "bottom": 22.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "metric-value",
+              "name": "Validator to DLQ: events per second",
+              "config": {
+                "text": {
+                  "mode": "field",
+                  "field": "dlq_arrow",
+                  "fixed": ""
+                },
+                "size": 12,
+                "color": {
+                  "field": "dlq_arrow",
+                  "fixed": "#f8fafc"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 50.597,
+                "right": 42.687,
+                "top": 51.0,
+                "bottom": 44.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "Replay: pulsectl dlq replay re-publishes the exact bytes to raw-events (ADR-0009)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "replay"
+                },
+                "size": 11,
+                "color": {
+                  "fixed": "#38bdf8"
+                },
+                "align": "center",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 36.343,
+                "right": 56.045,
+                "top": 63.0,
+                "bottom": 32.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "text",
+              "name": "Failure drills (label)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "Failure drills: one at a time, as REL-04 tests them. Each asks before it runs."
+                },
+                "size": 12,
+                "color": {
+                  "fixed": "#94a3b8"
+                },
+                "align": "left",
+                "valign": "middle"
+              },
+              "placement": {
+                "left": 1.493,
+                "right": 46.269,
+                "top": 80.5,
+                "bottom": 14.5
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "transparent"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "transparent"
+                },
+                "width": 0
+              },
+              "connections": [],
+              "links": [],
+              "actions": []
+            },
+            {
+              "type": "rectangle",
+              "name": "Runs: emulator POST /inject corrupt x50 and schema-change 15 s (drill.py F1)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "F1 · Inject bad data"
+                },
+                "size": 15,
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#ffffff"
+                }
+              },
+              "placement": {
+                "left": 1.493,
+                "right": 83.881,
+                "top": 86.5,
+                "bottom": 2.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "#b45309"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "rgba(255,255,255,0.25)"
+                },
+                "width": 1,
+                "radius": 8
+              },
+              "connections": [],
+              "links": [],
+              "actions": [
+                {
+                  "type": "fetch",
+                  "title": "F1 · Inject bad data",
+                  "oneClick": true,
+                  "confirmation": "Inject F1: 50 corrupt events and a 15 s field rename?",
+                  "fetch": {
+                    "method": "POST",
+                    "url": "${control}/f1",
+                    "body": "{}",
+                    "headers": [
+                      [
+                        "Content-Type",
+                        "application/json"
+                      ]
+                    ],
+                    "queryParams": []
+                  }
+                }
+              ]
+            },
+            {
+              "type": "rectangle",
+              "name": "Runs: the renames into aliases.json, then pulsectl dlq replay --reason missing_field",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "Recover F1 · replay"
+                },
+                "size": 15,
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#ffffff"
+                }
+              },
+              "placement": {
+                "left": 17.164,
+                "right": 68.209,
+                "top": 86.5,
+                "bottom": 2.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "#15803d"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "rgba(255,255,255,0.25)"
+                },
+                "width": 1,
+                "radius": 8
+              },
+              "connections": [],
+              "links": [],
+              "actions": [
+                {
+                  "type": "fetch",
+                  "title": "Recover F1 · replay",
+                  "oneClick": true,
+                  "confirmation": "Recover F1: add the renames to the alias map and replay the DLQ (ADR-0009)?",
+                  "fetch": {
+                    "method": "POST",
+                    "url": "${control}/f1/recover",
+                    "body": "{}",
+                    "headers": [
+                      [
+                        "Content-Type",
+                        "application/json"
+                      ]
+                    ],
+                    "queryParams": []
+                  }
+                }
+              ]
+            },
+            {
+              "type": "rectangle",
+              "name": "Runs: docker compose kill flink-taskmanager (drill.py F2)",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "F2 · Kill Flink"
+                },
+                "size": 15,
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#ffffff"
+                }
+              },
+              "placement": {
+                "left": 32.836,
+                "right": 52.537,
+                "top": 86.5,
+                "bottom": 2.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "#b91c1c"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "rgba(255,255,255,0.25)"
+                },
+                "width": 1,
+                "radius": 8
+              },
+              "connections": [],
+              "links": [],
+              "actions": [
+                {
+                  "type": "fetch",
+                  "title": "F2 · Kill Flink",
+                  "oneClick": true,
+                  "confirmation": "Kill F2: docker compose kill flink-taskmanager?",
+                  "fetch": {
+                    "method": "POST",
+                    "url": "${control}/f2",
+                    "body": "{}",
+                    "headers": [
+                      [
+                        "Content-Type",
+                        "application/json"
+                      ]
+                    ],
+                    "queryParams": []
+                  }
+                }
+              ]
+            },
+            {
+              "type": "rectangle",
+              "name": "Runs: docker compose start flink-taskmanager; Flink restores its checkpoint",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "Recover F2 · restart"
+                },
+                "size": 15,
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#ffffff"
+                }
+              },
+              "placement": {
+                "left": 48.507,
+                "right": 36.866,
+                "top": 86.5,
+                "bottom": 2.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "#15803d"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "rgba(255,255,255,0.25)"
+                },
+                "width": 1,
+                "radius": 8
+              },
+              "connections": [],
+              "links": [],
+              "actions": [
+                {
+                  "type": "fetch",
+                  "title": "Recover F2 · restart",
+                  "oneClick": true,
+                  "confirmation": "Recover F2: docker compose start flink-taskmanager?",
+                  "fetch": {
+                    "method": "POST",
+                    "url": "${control}/f2/recover",
+                    "body": "{}",
+                    "headers": [
+                      [
+                        "Content-Type",
+                        "application/json"
+                      ]
+                    ],
+                    "queryParams": []
+                  }
+                }
+              ]
+            },
+            {
+              "type": "rectangle",
+              "name": "Runs: emulator POST /reset, then pulsectl run start --profile $DEMO_PROFILE",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "New run"
+                },
+                "size": 15,
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#ffffff"
+                }
+              },
+              "placement": {
+                "left": 64.179,
+                "right": 21.194,
+                "top": 86.5,
+                "bottom": 2.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "#1d4ed8"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "rgba(255,255,255,0.25)"
+                },
+                "width": 1,
+                "radius": 8
+              },
+              "connections": [],
+              "links": [],
+              "actions": [
+                {
+                  "type": "fetch",
+                  "title": "New run",
+                  "oneClick": true,
+                  "confirmation": "Start a new run? The per-run counts start again from 0.",
+                  "fetch": {
+                    "method": "POST",
+                    "url": "${control}/new-run",
+                    "body": "{}",
+                    "headers": [
+                      [
+                        "Content-Type",
+                        "application/json"
+                      ]
+                    ],
+                    "queryParams": []
+                  }
+                }
+              ]
+            },
+            {
+              "type": "rectangle",
+              "name": "Runs: emulator POST /reset, start the TaskManager, F1 renames out of aliases.json",
+              "config": {
+                "text": {
+                  "mode": "fixed",
+                  "fixed": "Reset"
+                },
+                "size": 15,
+                "align": "center",
+                "valign": "middle",
+                "color": {
+                  "fixed": "#ffffff"
+                }
+              },
+              "placement": {
+                "left": 79.851,
+                "right": 5.522,
+                "top": 86.5,
+                "bottom": 2.0
+              },
+              "constraint": {
+                "horizontal": "scale",
+                "vertical": "scale"
+              },
+              "background": {
+                "color": {
+                  "fixed": "#334155"
+                }
+              },
+              "border": {
+                "color": {
+                  "fixed": "rgba(255,255,255,0.25)"
+                },
+                "width": 1,
+                "radius": 8
+              },
+              "connections": [],
+              "links": [],
+              "actions": [
+                {
+                  "type": "fetch",
+                  "title": "Reset",
+                  "oneClick": true,
+                  "confirmation": "Reset: clear emulator failures, start the TaskManager, restore the alias map?",
+                  "fetch": {
+                    "method": "POST",
+                    "url": "${control}/reset",
+                    "body": "{}",
+                    "headers": [
+                      [
+                        "Content-Type",
+                        "application/json"
+                      ]
+                    ],
+                    "queryParams": []
+                  }
+                }
+              ]
+            }
+          ],
+          "background": {
+            "color": {
+              "fixed": "transparent"
+            }
+          },
+          "border": {
+            "color": {
+              "fixed": "transparent"
+            }
+          },
+          "constraint": {
+            "horizontal": "left",
+            "vertical": "top"
+          },
+          "placement": {},
+          "config": {},
+          "connections": []
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Freshness (live view)",
+      "description": "now() - max(ts), as the live view's Freshness. The budget is 5 s (M2).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "timescaledb"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 14
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "timescaledb"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT round(extract(epoch FROM now() - max(ts))::numeric, 1) AS \"Freshness\" FROM device_state"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#22c55e",
+                "value": null
+              },
+              {
+                "color": "#ef4444",
+                "value": 5
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "End-to-end delay (p95, 1 min)",
+      "description": "The trust view's end-to-end delay, bounded by ts so it reads minutes of rows. Target: 5 s (M3).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "timescaledb"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 14
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "timescaledb"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM stored_at - ts)) AS \"p95\" FROM telemetry WHERE ts > now() - interval '10 minutes' AND stored_at > now() - interval '1 minute' AND origin <> 'dlq_replay'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#22c55e",
+                "value": null
+              },
+              {
+                "color": "#ef4444",
+                "value": 5
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Ingest rate",
+      "description": "Lines per second from the source (the trust view's Ingest rate).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 14
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(rate(pulse_connector_lines_total[1m])) or on() vector(0)",
+          "legendFormat": "Ingest",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: ev/s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#ef4444",
+                "value": null
+              },
+              {
+                "color": "#38bdf8",
+                "value": 0.5
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "In the DLQ (this run)",
+      "description": "Each bad line once (the trust view's DLQ by reason, summed).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "timescaledb"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 12,
+        "y": 14
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "timescaledb"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT count(*) AS \"DLQ\" FROM dlq_events WHERE run_id = (SELECT run_id FROM ingest_ledger WHERE event = 'run_started' ORDER BY logged_at DESC LIMIT 1) AND replay_of IS NULL"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#22c55e",
+                "value": null
+              },
+              {
+                "color": "#f59e0b",
+                "value": 1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Replayed from the DLQ (this run)",
+      "description": "DLQ rows `pulsectl dlq replay` sent back to raw-events (ADR-0009).",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "timescaledb"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 14
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "timescaledb"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT count(*) AS \"Replayed\" FROM dlq_events WHERE run_id = (SELECT run_id FROM ingest_ledger WHERE event = 'run_started' ORDER BY logged_at DESC LIMIT 1) AND replayed_at IS NOT NULL"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#64748b",
+                "value": null
+              },
+              {
+                "color": "#38bdf8",
+                "value": 1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Unaccounted (must be 0)",
+      "description": "The last reconciliation pass (every 60 s). Stale when it is over 120 s old.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 14
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(pulse_reconciliation_unexplained and on() (time() - pulse_reconciliation_last_pass_timestamp_seconds <= 120)) or on() vector(-1)",
+          "legendFormat": "Unaccounted",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#22c55e",
+                "value": null
+              },
+              {
+                "color": "#ef4444",
+                "value": 1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-1": {
+                  "text": "stale",
+                  "color": "#f59e0b"
+                }
+              }
+            }
+          ],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "auto",
+        "wideLayout": true
+      }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Events per second, stage by stage",
+      "description": "Annotations mark each button press; shaded bands are a failure until its recovery.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 10,
+        "x": 0,
+        "y": 18
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(rate(pulse_connector_lines_total[15s]))) or on() vector(0)",
+          "legendFormat": "from the source",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(rate(pulse_validator_events_total{result=\"valid\"}[15s]))) or on() vector(0)",
+          "legendFormat": "valid",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(rate(pulse_validator_events_total{result=\"dlq\"}[15s]))) or on() vector(0)",
+          "legendFormat": "to the DLQ",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum(flink_taskmanager_job_task_operator_numRecordsInPerSecond{operator_name=\"Sink:_telemetry\"})) or on() vector(0)",
+          "legendFormat": "stored by Flink",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: ev/s",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": false,
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "from the source"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#38bdf8"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "valid"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#22c55e"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "to the DLQ"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#ef4444"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "stored by Flink"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#a78bfa"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Seconds behind the source",
+      "description": "Consumer lag (the trust view's 30 s floor) over the ingest rate. F2 makes the Flink line climb one second per second, and recovery drains it.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 10,
+        "y": 18
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "((sum(min_over_time((kafka_consumergroup_lag{consumergroup=\"prc-02-thin-slice\"} >= 0)[30s:5s])) or on() vector(0)) / clamp_min(sum(rate(pulse_connector_lines_total[1m])), 1)) or on() vector(0)",
+          "legendFormat": "Flink (valid-events)",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "((sum(min_over_time((kafka_consumergroup_lag{consumergroup=\"pulse-validator\"} >= 0)[30s:5s])) or on() vector(0)) / clamp_min(sum(rate(pulse_connector_lines_total[1m])), 1)) or on() vector(0)",
+          "legendFormat": "validator (raw-events)",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: s",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": false,
+            "gradientMode": "opacity"
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Flink (valid-events)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#f59e0b"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "validator (raw-events)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#38bdf8"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "type": "annolist",
+      "title": "Demo log",
+      "gridPos": {
+        "h": 9,
+        "w": 6,
+        "x": 18,
+        "y": 18
+      },
+      "options": {
+        "onlyFromThisDashboard": false,
+        "onlyInTimeRange": false,
+        "tags": [
+          "pulse-demo-log"
+        ],
+        "limit": 14,
+        "showUser": false,
+        "showTime": true,
+        "showTags": false,
+        "navigateToPanel": false,
+        "navigateBefore": "10m",
+        "navigateAfter": "10m"
+      }
+    }
+  ]
+}
