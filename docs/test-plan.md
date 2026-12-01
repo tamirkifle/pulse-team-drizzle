@@ -62,21 +62,9 @@ Draft).
 See [engine comparison](#engine-comparison).
 
 - **Pass:** a written conclusion that reports delay and throughput on both engines.
-- **Result so far (historical, M-yiting-2, Nov 16;
-  [PRC-06-pipe-lat, -tput, -ok](benchmarks.md#tests)).** On the same work (parse,
-  upsert, the same per-minute aggregate), the Flink slice had lower delay than the
-  Spark slice (p95 0.28 s vs 0.39–0.41 s), slightly higher throughput (2,581–2,857 vs
-  2,352–2,424 rows/s) and used far less CPU in the delay window (12–14 % vs 80–85 % of
-  a core). Both matched the Flink pipeline's per-minute rows exactly. The Flink
-  pipeline is the slowest (p95 0.53 s, 1,030–1,320 rows/s) because it also runs the
-  quality rule and writes `device_state` and `quality_events`; that is the cost of that
-  work, not of the engine. This is not the October spike (PRC-06-lat, PRC-06-tput),
-  which ran JVM-only windowed jobs on a Kafka of its own; the two are not compared.
-- **Open:** the input rate does not match. Load below cites ≈143 ev/s delivered at
-  `soak-200` (T01, measured on M2 on Oct 5); in this run each 900 s backlog held about
-  169,800 rows, about 189 rows/s. The two were measured on different machines and in
-  different ways, and the cause is not known. Run the comparison again on the demo
-  laptop (REL-06) before this result is final, and check the delivered rate there.
+- **Result:** met on the demo laptop, Nov 20 (REL-06-M6lat, -M6tput, -M6ok). The
+  conclusion, the numbers and the limits are in the
+  [M6 write-up](results/m6-engine-comparison.md).
 
 ### M7: measured improvement
 

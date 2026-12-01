@@ -15,9 +15,9 @@ changed it from 200 ms to 50 ms, and nothing else.
   of 3 runs each way. The before and after ranges do not overlap (REL-07-flush).
 - **It cost nothing we could see at this load:** the same throughput, CPU and memory.
   The database makes about twice as many commits for the same rows (REL-07-flush).
-- **The cost grows with Flink parallelism, not with the event rate.** Each extra
-  commit costs about 0.35 ms of database CPU. The database's connection limit stops
-  the job scaling out before that cost matters (REL-07-flushcost).
+- **At `soak-200`, the cost grows with Flink parallelism.** Each extra commit costs
+  about 0.35 ms of database CPU, and the connection limit stops the job scaling out
+  before that cost matters (REL-07-flushcost). Other event rates were not measured.
 - **The core checks still pass with 50 ms:** M1 with 0 unexplained (REL-07-M1), and F2
   with 0 missing and 0 stored twice (REL-07-F2, REL-06-F2).
 
