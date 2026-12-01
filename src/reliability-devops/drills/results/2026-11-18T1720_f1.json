@@ -1,0 +1,152 @@
+{
+  "scenario": "f1",
+  "profile": "soak-200",
+  "started": "2026-11-18T17:20:22+00:00",
+  "machine": {
+    "host": "Tamirs-MacBook-Pro-3.local",
+    "cpu": "Apple M1 Pro",
+    "cores": 10,
+    "ram_bytes": 17179869184,
+    "os": "macOS 15.7.1",
+    "python": "3.14.7",
+    "docker": {
+      "cpus": 6,
+      "mem_bytes": 6212349952,
+      "engine": "29.6.1",
+      "kernel": "6.12.76-linuxkit",
+      "os": "Docker Desktop",
+      "arch": "aarch64",
+      "compose": "5.3.0"
+    },
+    "git": {
+      "sha": "2db086ade83f",
+      "dirty": false
+    },
+    "emulator_sha256": "7be2297631d3adb262199cc39a64dd45f2911689b9eebf8fa1c8481ee65522cc",
+    "id": "M-tamir"
+  },
+  "target_detect_s": 120,
+  "runs_requested": 3,
+  "runs": [
+    {
+      "run_id": "r-20261118-1720-952a45",
+      "injected_at": 1795022459.819,
+      "detect_s": 2.5,
+      "fresh_after_revert_s": 0.5,
+      "corrupt_injected": 50,
+      "corrupt_in_dlq": 50,
+      "renamed_in_dlq": 2477,
+      "dlq_rows": 2527,
+      "dlq_by_reason": {
+        "malformed_json": 22,
+        "missing_field": 2477,
+        "out_of_range": 28
+      },
+      "burst_s": 13.3,
+      "worst_freshness_s": 14.0,
+      "stored_during_burst": 1136,
+      "disconnects": 0,
+      "renamed_rows": 2477,
+      "recovery_s": 29.5,
+      "replay_exit": 0,
+      "replay_sent": 2477,
+      "replayed_stored": 2477,
+      "corrupt_replayed": 0,
+      "replay_step_s": 9.5,
+      "pass": true
+    },
+    {
+      "run_id": "r-20261118-1721-ccee1f",
+      "injected_at": 1795022533.595,
+      "detect_s": 1.3,
+      "fresh_after_revert_s": 0.5,
+      "corrupt_injected": 50,
+      "corrupt_in_dlq": 50,
+      "renamed_in_dlq": 2436,
+      "dlq_rows": 2486,
+      "dlq_by_reason": {
+        "malformed_json": 24,
+        "missing_field": 2436,
+        "out_of_range": 26
+      },
+      "burst_s": 14.4,
+      "worst_freshness_s": 14.3,
+      "stored_during_burst": 967,
+      "disconnects": 0,
+      "renamed_rows": 2436,
+      "recovery_s": 29.8,
+      "replay_exit": 0,
+      "replay_sent": 2436,
+      "replayed_stored": 2436,
+      "corrupt_replayed": 0,
+      "replay_step_s": 9.9,
+      "pass": true
+    },
+    {
+      "run_id": "r-20261118-1722-adfe98",
+      "injected_at": 1795022607.61,
+      "detect_s": 1.2,
+      "fresh_after_revert_s": 0.1,
+      "corrupt_injected": 50,
+      "corrupt_in_dlq": 50,
+      "renamed_in_dlq": 2421,
+      "dlq_rows": 2471,
+      "dlq_by_reason": {
+        "malformed_json": 26,
+        "missing_field": 2421,
+        "out_of_range": 24
+      },
+      "burst_s": 14.4,
+      "worst_freshness_s": 14.2,
+      "stored_during_burst": 1361,
+      "disconnects": 0,
+      "renamed_rows": 2421,
+      "recovery_s": 31.3,
+      "replay_exit": 0,
+      "replay_sent": 2421,
+      "replayed_stored": 2421,
+      "corrupt_replayed": 0,
+      "replay_step_s": 9.0,
+      "pass": true
+    }
+  ],
+  "summary": {
+    "detect_s": {
+      "min": 1.2,
+      "median": 1.3,
+      "max": 2.5,
+      "n": 3
+    },
+    "burst_s": {
+      "min": 13.3,
+      "median": 14.4,
+      "max": 14.4,
+      "n": 3
+    },
+    "worst_freshness_s": {
+      "min": 14.0,
+      "median": 14.2,
+      "max": 14.3,
+      "n": 3
+    },
+    "fresh_after_revert_s": {
+      "min": 0.1,
+      "median": 0.5,
+      "max": 0.5,
+      "n": 3
+    },
+    "replay_step_s": {
+      "min": 9.0,
+      "median": 9.5,
+      "max": 9.9,
+      "n": 3
+    },
+    "recovery_s": {
+      "min": 29.5,
+      "median": 29.8,
+      "max": 31.3,
+      "n": 3
+    }
+  },
+  "all_pass": true
+}
