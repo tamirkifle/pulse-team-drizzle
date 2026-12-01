@@ -108,10 +108,10 @@
       "id": 2,
       "type": "stat",
       "title": "Unaccounted",
-      "description": "Must be 0. Updated every 60 s by reconciliation, final at run end. Shows stale when the last pass is older than 120 s or the series is missing, so a stopped job cannot show a false 0 (L-recon-live).",
+      "description": "Must be 0. Follows the Run filter. For the current run: pipeline_loss plus unexplained seqs in reconciliation, updated every 60 s, and stale when the last pass is older than 120 s, so a stopped job cannot show a false 0 (L-recon-live). For a finished run: its final count from reconciliation_final once make recon-final has run, and not final until then (#98). A run reconciliation never checked shows not reconciled.",
       "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
+        "type": "datasource",
+        "uid": "-- Mixed --"
       },
       "gridPos": {
         "x": 6,
@@ -122,15 +122,48 @@
       "targets": [
         {
           "refId": "A",
+          "hide": true,
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "(pulse_reconciliation_unexplained and on() (time() - pulse_reconciliation_last_pass_timestamp_seconds <= 120)) or on() vector(-1)",
-          "legendFormat": "__auto",
+          "instant": true,
           "range": false,
-          "instant": true
+          "expr": "(time() - pulse_reconciliation_last_pass_timestamp_seconds <= bool 120) or on() vector(0)"
+        },
+        {
+          "refId": "B",
+          "hide": true,
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "timescaledb"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH r AS (SELECT count(*) AS n,\n                  count(*) FILTER (WHERE outcome IN ('unexplained', 'pipeline_loss')) AS bad\n           FROM reconciliation WHERE run_id = '$run'),\n     cur AS (SELECT run_id FROM ingest_ledger WHERE event = 'run_started'\n             ORDER BY logged_at DESC LIMIT 1)\nSELECT (CASE\n  WHEN '$run' = (SELECT run_id FROM cur) THEN CASE WHEN r.n = 0 THEN -2 ELSE r.bad END\n  WHEN EXISTS (SELECT 1 FROM reconciliation_final WHERE run_id = '$run')\n    THEN (SELECT unaccounted FROM reconciliation_final WHERE run_id = '$run' LIMIT 1)\n  WHEN r.n = 0 THEN -2\n  ELSE -3 END)::float AS value\nFROM r"
+        },
+        {
+          "refId": "C",
+          "hide": true,
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "timescaledb"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT (coalesce((SELECT run_id FROM ingest_ledger WHERE event = 'run_started'\n                   ORDER BY logged_at DESC LIMIT 1) = '$run', false))::int::float AS value"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "type": "math",
+          "expression": "$B - ($C * (1 - $A)) * ($B + 1)"
         }
       ],
       "fieldConfig": {
@@ -159,6 +192,14 @@
                 "-1": {
                   "text": "stale",
                   "color": "#8e8e8e"
+                },
+                "-2": {
+                  "text": "not reconciled",
+                  "color": "#8e8e8e"
+                },
+                "-3": {
+                  "text": "not final",
+                  "color": "#8e8e8e"
                 }
               }
             }
@@ -184,7 +225,7 @@
       "id": 3,
       "type": "stat",
       "title": "End-to-end delay (p95)",
-      "description": "p95 of stored_at - ts over the last minute, against the 5 s target (add up to 1 s for the live view refresh).",
+      "description": "p95 of stored_at - ts over the last minute, against the 5 s target (add up to 1 s for the live view refresh). DLQ replays are left out: their delay is the time they sat in the DLQ.",
       "datasource": {
         "type": "grafana-postgresql-datasource",
         "uid": "timescaledb"
@@ -205,7 +246,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "SELECT percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM stored_at - ts)) AS \"p95\" FROM telemetry WHERE stored_at > now() - interval '1 minute'"
+          "rawSql": "SELECT percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM stored_at - ts)) AS \"p95\" FROM telemetry WHERE stored_at > now() - interval '1 minute' AND origin <> 'dlq_replay'"
         }
       ],
       "fieldConfig": {
@@ -345,7 +386,7 @@
         "w": 8,
         "h": 8
       },
-      "description": "Invalid events set aside in the DLQ for the selected run, by reason. F1 turns this red.",
+      "description": "Invalid events set aside in the DLQ for the selected run, by reason. F1 turns this red. A replay that fails again is not counted twice (replay_of is null).",
       "targets": [
         {
           "refId": "A",
@@ -356,7 +397,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "SELECT reason_code AS \"Reason\", count(*) AS \"Events\" FROM dlq_events WHERE run_id = '$run' GROUP BY reason_code UNION ALL SELECT 'none', 0 WHERE EXISTS (SELECT 1 FROM ingest_ledger WHERE run_id = '$run') AND NOT EXISTS (SELECT 1 FROM dlq_events WHERE run_id = '$run') UNION ALL SELECT 'no data', NULL WHERE NOT EXISTS (SELECT 1 FROM ingest_ledger WHERE run_id = '$run') ORDER BY 2 DESC NULLS LAST"
+          "rawSql": "SELECT reason_code AS \"Reason\", count(*) AS \"Events\" FROM dlq_events WHERE run_id = '$run' AND replay_of IS NULL GROUP BY reason_code UNION ALL SELECT 'none', 0 WHERE EXISTS (SELECT 1 FROM ingest_ledger WHERE run_id = '$run') AND NOT EXISTS (SELECT 1 FROM dlq_events WHERE run_id = '$run') UNION ALL SELECT 'no data', NULL WHERE NOT EXISTS (SELECT 1 FROM ingest_ledger WHERE run_id = '$run') ORDER BY 2 DESC NULLS LAST"
         }
       ],
       "fieldConfig": {
@@ -574,7 +615,7 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "transparent",
                 "value": null
               },
               {
@@ -593,7 +634,7 @@
             "showPoints": "never",
             "spanNulls": false,
             "thresholdsStyle": {
-              "mode": "line"
+              "mode": "line+area"
             }
           }
         },
@@ -615,10 +656,10 @@
       "id": 9,
       "type": "timeseries",
       "title": "Delay by stage (p95)",
-      "description": "p95 delay of the ingest and validate stages (pulse_stage_delay_seconds).",
+      "description": "p95 delay of each stage. ingest and validate come from Prometheus (pulse_stage_delay_seconds). store is stored_at - validated_at from telemetry in SQL (metrics contract): it covers several phases, the wait in valid-events, the Flink job's steps and the database write. DLQ replays are left out.",
       "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
+        "type": "datasource",
+        "uid": "-- Mixed --"
       },
       "gridPos": {
         "x": 12,
@@ -638,6 +679,17 @@
           "legendFormat": "{{stage}}",
           "range": true,
           "instant": false
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "timescaledb"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT time_bucket('30 seconds', stored_at) AS time,\n       percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM stored_at - validated_at)) AS store\nFROM telemetry\nWHERE $__timeFilter(stored_at) AND ts > $__timeFrom()::timestamptz - interval '10 minutes'\n  AND origin <> 'dlq_replay'\nGROUP BY 1 ORDER BY 1"
         }
       ],
       "fieldConfig": {

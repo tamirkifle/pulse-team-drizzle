@@ -22,8 +22,9 @@ Design rules, in the order they constrain the code:
   4. Offsets are committed only after the produced records are flushed. A crash
      therefore re-validates, it never loses a line.
 
-Not here, and why: the alias map (replay only - ING-06) and the ingest sink
-into Postgres (ING-05). See README.md.
+  5. The alias map (aliases.json, ING-06) applies only to replayed lines
+     (origin=dlq_replay). It is re-read when the file changes, so the F1 fix
+     needs no restart. Live lines are never mapped (stretch goal S1).
 """
 import base64, hashlib, json, os, pathlib, signal, sys, threading, time
 
@@ -50,6 +51,8 @@ def _find_schema():
 
 
 SCHEMA_PATH = os.getenv("SCHEMA_PATH") or _find_schema()
+# src/ingestion/validator/aliases.json; in the image its folder is mounted read-only
+ALIASES_PATH = os.getenv("ALIASES_PATH") or str(pathlib.Path(__file__).resolve().parent / "aliases.json")
 
 COMMIT_EVERY_N = int(os.getenv("COMMIT_EVERY_N", "500"))
 COMMIT_EVERY_S = float(os.getenv("COMMIT_EVERY_S", "2"))
@@ -111,15 +114,85 @@ def rule_of(err):
     return "/" + "/".join(str(p) for p in err.absolute_schema_path)
 
 
-def failures(line: bytes, validator):
-    """(obj, detail). obj is None when the line did not parse as JSON."""
+class AliasMap:
+    """The versioned alias map, aliases.json (valid-events.md#rules):
+    {"version": n, "aliases": {"<renamed field>": "<schema name>"}}.
+
+    current() stats the file and reloads it when it changed, so the operator's
+    edit applies to the next replayed line. A file that cannot be read keeps the
+    previous map, and a missing one is the empty map: the alias file must never
+    stop live validation."""
+
+    def __init__(self, path):
+        self.path = path
+        self.version, self.aliases = 0, {}
+        self._sig = None
+
+    def current(self):
+        try:
+            st = os.stat(self.path)
+            sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+        except FileNotFoundError:
+            sig = "missing"
+        if sig != self._sig:
+            self._sig = sig
+            self._load(sig)
+        return self.version, self.aliases
+
+    def _load(self, sig):
+        if sig == "missing":
+            self.version, self.aliases = 0, {}
+            log(f"no alias map at {self.path}; replayed lines are not mapped")
+            return
+        try:
+            doc = json.loads(pathlib.Path(self.path).read_bytes())
+            version, aliases = doc["version"], doc["aliases"]
+            if (isinstance(version, bool) or not isinstance(version, int) or version < 0
+                    or not isinstance(aliases, dict)
+                    or not all(isinstance(k, str) and isinstance(v, str) for k, v in aliases.items())):
+                raise ValueError('expected {"version": <int >= 0>, "aliases": {<str>: <str>}}')
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            log(f"ERROR alias map {self.path} not loaded ({e}); keeping version {self.version}")
+            return
+        self.version, self.aliases = version, dict(aliases)
+        log(f"alias map version {version} loaded: {self.aliases or 'no aliases'}")
+
+
+ALIASES = AliasMap(ALIASES_PATH)        # read on the first replayed line, not at import
+
+
+def apply_aliases(obj, aliases):
+    """(obj, applied). Renames each known field to its schema name, unless the
+    schema name is already there (then the line fails as it is). One step only:
+    every check is against the line as received, so {"a": "b", "b": "c"} never
+    chains a to c. applied is the sorted schema names filled in, or None."""
+    if not aliases or not isinstance(obj, dict):
+        return obj, None
+    out, applied = dict(obj), []
+    for old, new in aliases.items():
+        if old in obj and new not in obj and new not in out:
+            out[new] = out.pop(old)
+            applied.append(new)
+    return out, sorted(applied) or None
+
+
+def check(line: bytes, validator, aliases=None):
+    """(obj, detail, applied). obj is None when the line did not parse as JSON;
+    otherwise it is the object after the alias step. aliases is None for a live line."""
     try:
         obj = json.loads(line)
     except ValueError as e:
-        return None, [{"reason_code": "malformed_json", "rule": "json", "message": str(e)}]
+        return None, [{"reason_code": "malformed_json", "rule": "json", "message": str(e)}], None
+    obj, applied = apply_aliases(obj, aliases)
     detail = [{"reason_code": reason_of(e), "rule": rule_of(e), "message": e.message}
               for e in validator.iter_errors(obj)]
     detail.sort(key=lambda d: (CODE_ORDER.index(d["reason_code"]), d["rule"], d["message"]))
+    return obj, detail, applied
+
+
+def failures(line: bytes, validator):
+    """(obj, detail) with no alias step: a live line."""
+    obj, detail, _ = check(line, validator)
     return obj, detail
 
 
@@ -133,13 +206,13 @@ def envelope(headers):
             "replay_of": h.get("replay_of"), "flags": h.get("flags")}
 
 
-def valid_record(obj, env, contract_version, now=None):
+def valid_record(obj, env, contract_version, now=None, aliases_applied=None):
     rec = dict(obj)
     rec.update({k: env[k] for k in ("source_id", "run_id", "connection_id",
                                     "line_no", "ingested_at", "origin", "replay_of")})
     rec["validated_at"] = iso_ms(now)
     rec["contract_version"] = contract_version
-    rec["aliases_applied"] = None       # the alias map is ING-06's replay path
+    rec["aliases_applied"] = aliases_applied
     return rec
 
 
@@ -194,22 +267,28 @@ def clients():
     return c, p
 
 
-def handle(p, msg, validator, contract_version):
+def handle(p, msg, validator, contract_version, aliases=None):
     line = msg.value()
     env = envelope(msg.headers())
-    obj, detail = failures(line, validator)
+    version, mapping = 0, None
+    if env["origin"] == "dlq_replay":
+        version, mapping = (aliases or ALIASES).current()
+    obj, detail, applied = check(line, validator, mapping)
+    if applied:                         # valid-events.md: "+a<n>" names the map version
+        contract_version = f"{contract_version}+a{version}"
     now = time.time()                   # one clock read for validated_at and the delay
-    if detail:
+    if detail:                          # raw_line keeps the original bytes, never the mapped object
         rec, topic, counter = dlq_record(line, obj, detail, env, contract_version, now), DLQ_TOPIC, "dlq"
     else:
-        rec, topic, counter = valid_record(obj, env, contract_version, now), VALID_TOPIC, "valid"
+        rec, topic, counter = (valid_record(obj, env, contract_version, now, applied),
+                               VALID_TOPIC, "valid")
     p.produce(topic, key=msg.key(), value=json.dumps(rec).encode())
     STATS[counter] += 1
     EVENTS.labels(result=counter).inc()   # after produce: a BufferError counts nothing
     if detail:
         DLQ.labels(reason_code=rec["reason_code"]).inc()
-    # Replayed lines are left out: if ING-06 keeps the first pass's ingested_at,
-    # the delay is the time the line sat in the DLQ, not this stage's time.
+    # Replayed lines are left out: a replay keeps the first pass's ingested_at,
+    # so the delay is the time the line sat in the DLQ, not this stage's time.
     if env["origin"] != "dlq_replay":
         observe_delay(VALIDATE_DELAY, now, env["ingested_at"])
 
@@ -245,6 +324,7 @@ def main():
     from jsonschema import Draft7Validator
     schema, contract_version = load_schema()
     log(f"schema={SCHEMA_PATH} contract_version={contract_version} -> {BOOTSTRAP}")
+    ALIASES.current()                   # log the alias map at startup
     log(f"group={GROUP_ID} {RAW_TOPIC} -> {VALID_TOPIC} | {DLQ_TOPIC}")
     c, p = clients()
     try:

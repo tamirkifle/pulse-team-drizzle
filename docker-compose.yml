@@ -4,6 +4,7 @@
 #                                             validator, ingest-sink, flink, timescaledb,
 #                                             prometheus, grafana
 #   docker compose --profile tools up -d      core + the operator console
+#   docker compose --profile comparison up -d spark   + Spark, engine comparison only
 #   docker compose down -v                    stop and remove volumes
 #
 # Every published port binds to 127.0.0.1, so the stack is not reachable from the
@@ -205,11 +206,15 @@ services:
       DLQ_TOPIC: dlq-events
       GROUP_ID: pulse-validator
       SCHEMA_PATH: /app/schema.json
+      ALIASES_PATH: /app/validator-conf/aliases.json
       METRICS_PORT: "8000"
     volumes:
       # vendored and read-only: baking it into the image would make
       # contract_version name a schema nobody can see
       - ./emulator/schema.json:/app/schema.json:ro
+      # the alias map for replayed lines (ING-06). The folder, not the file: an
+      # editor saves by rename, and a file mount would keep showing the old file
+      - ./src/ingestion/validator:/app/validator-conf:ro
     expose: ["8000"]                   # /metrics for Prometheus, on the compose network only
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:8000/metrics',timeout=3)\""]
@@ -234,14 +239,20 @@ services:
     entrypoint: ["python", "-u", "pulsectl.py"]
     command: ["--help"]                 # harmless default for `make tools`
     depends_on:
-      emulator: { condition: service_healthy }
-      kafka:    { condition: service_healthy }
-      topics:   { condition: service_completed_successfully }
+      emulator:    { condition: service_healthy }
+      kafka:       { condition: service_healthy }
+      topics:      { condition: service_completed_successfully }
+      timescaledb: { condition: service_healthy }   # dlq replay reads dlq_events
     environment:
       EMULATOR_HOST: emulator
       EMULATOR_CONTROL_PORT: "9001"
       KAFKA_BOOTSTRAP: kafka:9092
       LEDGER_TOPIC: ingest-ledger
+      RAW_TOPIC: raw-events
+      PGHOST: timescaledb
+      PGDATABASE: pulse
+      PGUSER: pulse
+      PGPASSWORD: ${POSTGRES_PASSWORD:-pulse}
     networks: [pulse]
     mem_limit: 128m
     restart: "no"
@@ -276,6 +287,45 @@ services:
       timeout: 5s
       retries: 5
       start_period: 5s
+  # Reconciliation (PRC-05): every 60 s, one outcome for every expected seq of the
+  # current run (ADR-0002, L-recon-live). Serves pulse_reconciliation_unexplained on
+  # /metrics. The code is the Processing pod's, mounted read-only into the shared image.
+  # Final pass for a run: make recon-final RUN=<run_id>
+  reconciliation:
+    image: pulse-py:dev                # built by the connector service
+    pull_policy: never
+    container_name: pulse-reconciliation
+    working_dir: /app/reconciliation
+    command: ["python", "-u", "reconcile.py"]
+    depends_on:
+      emulator:    { condition: service_healthy }
+      kafka:       { condition: service_healthy }
+      timescaledb: { condition: service_healthy }
+      topics:      { condition: service_completed_successfully }
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      RAW_TOPIC: raw-events
+      EMULATOR_CONTROL_URL: http://emulator:9001
+      SOURCE_ID: emu-1
+      PGHOST: timescaledb
+      PGDATABASE: pulse
+      PGUSER: pulse
+      PGPASSWORD: ${POSTGRES_PASSWORD:-pulse}
+      METRICS_PORT: "8000"
+    volumes:
+      - ./src/processing/reconciliation:/app/reconciliation:ro
+    expose: ["8000"]
+    networks: [pulse]
+    # Also the limit of `make recon-final`, a one-off container that holds every seq of a
+    # run at once: above 256m for a 30-min soak-200 run (PRC-05 PR).
+    mem_limit: 512m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:8000/metrics',timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
   # ------------------------------------------------------------ processing
   # Flink session cluster. The Processing pod submits its PyFlink job from the
   # flink-client container below, never from inside the JobManager:
@@ -367,6 +417,7 @@ services:
       flink-jobmanager: { condition: service_healthy }
     environment:
       KAFKA_BOOTSTRAP: kafka:9092
+      FLUSH_MS: ${FLUSH_MS:-50}                  # the JDBC sinks' time flush (REL-07)
     volumes:
       - ./src/processing:/opt/pulse/processing:ro
     networks: [pulse]
@@ -389,6 +440,7 @@ services:
       FLINK_JOB: ${FLINK_JOB-job/thin_slice.py}
       FLINK_JOB_NAME: prc-02-thin-slice          # env.execute() name in thin_slice.py
       KAFKA_BOOTSTRAP: kafka:9092
+      FLUSH_MS: ${FLUSH_MS:-50}                  # the JDBC sinks' time flush (REL-07)
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pulse}
     volumes:
       - ./infra/flink/submit-job.sh:/submit-job.sh:ro
@@ -510,3 +562,54 @@ services:
     networks: [pulse]
     mem_limit: 256m
     restart: unless-stopped
+
+  # ------------------------------------------------------------- comparison
+  # Spark for the engine comparison only (ADR-0006, L-comparison): it stores each
+  # valid-events event in telemetry_spark, and telemetry_spark_1m computes the
+  # minute, as Flink and telemetry_1m do. It is not a second pipeline. Off by
+  # default, so the core stack stays small (ADR-0008).
+  #   make comparison
+  # Same caps as the PRC-06 spike: 2 cores (local[2], like Flink's 2 slots) and a
+  # 1.5 GB driver inside a 2 GB container. Depends on `topics`, so valid-events
+  # exists with its 3 partitions before Spark subscribes.
+  # The checkpoint is inside the container: a restart resumes from it, and
+  # `docker compose rm -sf spark` plus `make comparison-drop` give the next run a
+  # fresh start.
+  spark:
+    profiles: ["comparison"]
+    build:
+      context: ./infra/spark
+      dockerfile: Dockerfile
+    image: pulse-spark:3.5.3
+    container_name: pulse-spark
+    command: ["/opt/spark/bin/spark-submit", "--master", "local[2]", "--driver-memory", "1500m",
+              "/opt/pulse/processing/comparison/spark_slice.py"]
+    depends_on:
+      kafka:       { condition: service_healthy }
+      timescaledb: { condition: service_healthy }
+      topics:      { condition: service_completed_successfully }
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      IN_TOPIC: valid-events
+      # comparison/bench.sh sets the start offset for each run.
+      STARTING_OFFSETS: ${SPARK_STARTING_OFFSETS:-earliest}
+      # At most this many events per micro-batch. Without a cap the first batch is the
+      # whole topic, and one of millions of events never finishes in 2 GB.
+      MAX_OFFSETS_PER_TRIGGER: ${MAX_OFFSETS_PER_TRIGGER:-10000}
+      DB_HOST: timescaledb
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pulse}
+    volumes:
+      - ./src/processing:/opt/pulse/processing:ro
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${SPARK_UI_PORT:-4040}:4040"
+    networks: [pulse]
+    mem_limit: 2g
+    cpus: 2.0
+    restart: unless-stopped
+    healthcheck:
+      # Healthy once the streaming query has started and the UI lists the app.
+      test: ["CMD-SHELL", "curl -fsS http://localhost:4040/api/v1/applications | grep -q spark-slice"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s

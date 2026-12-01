@@ -30,5 +30,8 @@ scrape_configs:
     static_configs:
       - targets: ["validator:8000"]
 
-  # pulse_reconciliation_unexplained comes from the reconciliation job (PRC-05),
-  # which is not in Compose yet. Add its target here when it is.
+  # pulse_reconciliation_unexplained and ..._last_pass_timestamp_seconds, from the
+  # reconciliation service (PRC-05), after every pass.
+  - job_name: reconciliation
+    static_configs:
+      - targets: ["reconciliation:8000"]
