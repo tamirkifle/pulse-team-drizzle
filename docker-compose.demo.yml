@@ -69,3 +69,5 @@ services:
       - ./src/storage-serving/grafana/provisioning/datasources:/etc/grafana/provisioning-demo/datasources:ro
       - ./src/reliability-devops/demo/grafana/provisioning.yml:/etc/grafana/provisioning-demo/dashboards/dashboards.yml:ro
       - ./src/reliability-devops/demo/grafana/dashboards:/etc/grafana/pulse-demo:ro
+      # the canvas icons as background images, in their colours (build_dashboard.py)
+      - ./src/reliability-devops/demo/grafana/icons:/usr/share/grafana/public/img/pulse-demo:ro

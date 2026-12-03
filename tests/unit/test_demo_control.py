@@ -215,6 +215,15 @@ def test_dashboard_json_is_current():
     assert build.OUT.read_text() == build.render()
 
 
+def test_every_image_on_the_canvas_is_a_current_file():
+    """A missing image shows nothing and logs nothing, so check every one Grafana is asked for."""
+    used = set(build.images(build.dashboard()))
+    assert used and all((build.ICONS / name).is_file() for name in used), used
+    for name, draw in build.GENERATED.items():
+        assert (build.ICONS / name).read_text() == draw(), name
+    assert not any(e["type"] == "icon" for e in build.canvas_elements())   # they blink
+
+
 def test_every_button_is_an_allowlisted_action():
     paths = {b[0] for b in build.BUTTONS}
     assert paths == {"/f1", "/f1/recover", "/f2", "/f2/recover", "/new-run", "/reset"}

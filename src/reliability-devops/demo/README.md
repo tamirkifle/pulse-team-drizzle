@@ -7,7 +7,8 @@ drilled failures (F1, F2) and their recovery steps in front of an audience.
 ```bash
 make demo        # the core stack + demo-control + the Pulse Demo dashboard
 make demo-run    # a fresh soak-200 run (or press New run on the dashboard)
-open "http://localhost:3000/d/pulse-demo?kiosk"      # admin/admin; Esc leaves kiosk mode
+open "http://localhost:3000/d/pulse-demo?kiosk&theme=dark&autofitpanels&_dash.hideTimePicker&_dash.hideLinks"
+                 # admin/admin; Esc leaves kiosk mode
 make demo-off    # back to the core stack: demo-control stopped, Grafana without the demo
 ```
 
@@ -19,35 +20,53 @@ make demo-off    # back to the core stack: demo-control stopped, Grafana without
 ## What is on the screen
 
 ```
- Emulator ─▶ Connector ─▶ raw-events ─▶ Validator ─▶ valid-events ─▶ Flink ─▶ TimescaleDB
-                              ▲             │
-                              └── replay ── DLQ
- [F1 · Inject bad data] [Recover F1] [F2 · Kill Flink] [Recover F2] [New run] [Reset]
- Freshness · End-to-end p95 · Ingest rate · In the DLQ · Replayed · Unaccounted
- Events per second by stage │ Seconds behind the source │ Demo log
+ Pulse  a pipeline for wearable telemetry …     ■ healthy  ■ bad data or behind  ■ failing  ■ recovering
+ ◀──────────────────────────── 0.31 s  end to end, p95 ────────────────────────────▶
+ Emulator ─▶ Connector ─▶ ▌Raw log ─▶ Validator ─▶ ▌Clean log ─▶ Flink ─▶ Database
+                              ▲            │                                  ┆
+                              └─ replay ── Quarantine                    Reconciliation
+ Run  r-…                  F1  When bad data arrives     F2  When the processor crashes
+ (New run) (Reset)         (Inject bad data) (Map fields and replay)  (Kill Flink) (Restart Flink)
+ Events per second │ Seconds behind the source │ Demo log
 ```
 
-- **Each box is a stage.** Its border, top bar and big value take the colour of the one
-  number that says whether the stage is healthy. Hover a box to see which number it is.
+The URL above matters. `theme=dark` makes the panels under the diagram dark (the
+diagram paints its own dark background, so it is dark in any theme), `autofitpanels`
+fits the dashboard to the window, and the two `_dash.hide…` flags hide the time
+picker and links that kiosk mode still shows. It is built for a 1280 × 720 window and
+up: Canvas text has a fixed size, so the narrowest window sets the type.
 
-  | Box | Its number | Green | Amber | Red |
+- **Healthy is green.** A stage turns amber when it has bad data or falls behind,
+  red when it fails, and blue while it is being fixed. Grey means no data yet, or
+  stale. The key at the top right says so. Each tile's outline, tint and value take the colour of
+  the one number that says whether the stage is healthy. Hover a tile to see which
+  number it is.
+
+  | Tile | Its number | Amber | Red | Blue |
   |---|---|---|---|---|
-  | Emulator | lines/s from the stream | > 0 | | 0 |
-  | Connector | `pulse_connector_connected` | connected | | disconnected |
-  | raw-events | seconds the validator is behind | < 5 s | < 15 s | more |
-  | Validator | events/s to the DLQ | 0 | > 0 | ≥ 2/s |
-  | valid-events | seconds Flink is behind (30 s floor) | < 12 s | < 25 s | more |
-  | Flink | TaskManager scraped × job running | RUNNING | RESTORING | DOWN |
-  | TimescaleDB | the live view's Freshness | ≤ 5 s | | > 5 s |
-  | DLQ | rows this run | 0 | > 0 | |
+  | Emulator | lines/s from the stream | | 0 | |
+  | Connector | `pulse_connector_connected` | | Offline | |
+  | Raw log | seconds the validator is behind | ≥ 5 s | ≥ 15 s | |
+  | Validator | events/s to quarantine | > 0 | | |
+  | Clean log | seconds Flink is behind (30 s floor) | ≥ 12 s | ≥ 25 s | |
+  | Flink | TaskManager scraped × job running | | Down | Restoring |
+  | Database | the live view's Freshness | | ≥ 5 s | |
+  | Quarantine | events/s coming in (shows held and replayed this run) | > 0 | | |
+  | Reconciliation | unaccounted, from the last pass | | ≥ 1 | |
 
-- **Each arrow is events per second** between two stages. It turns red at 0.
-- **The stats** reuse the trust view's queries. Two differences: they follow the
-  current run, not a Run filter, and End-to-end p95 also bounds `ts` to the last
-  10 minutes, so the query reads minutes of rows.
+  Bad data going to quarantine stays amber however much of it there is: that is the
+  safety net working. What turns red during F1 is what it costs: for the 15 s of the
+  rename nothing valid flows, so the arrows after the validator and the Database go red.
+- **Each arrow is events per second** between two stages, green while events flow and
+  red at 0. The arrow into quarantine is amber while bad data flows.
+- **The line across the top is the end-to-end delay**, wearable to database, 95th
+  percentile over the last minute (the trust view's, with `ts` bounded to the last
+  10 minutes so the query reads minutes of rows). It shows "–" while nothing is stored.
+  The tiles and side nodes reuse the trust view's queries, but follow the current run,
+  not a Run filter.
 - **The demo log** lists every button press and what the pipeline did. It also
   shows the reason when a press was refused. The time series show the same steps
-  as dashed lines, and each failure is a shaded band until it recovers.
+  as lines, and each failure is a shaded band until it recovers.
 
 ## The buttons
 
@@ -57,10 +76,10 @@ first one is recovered or Reset is pressed. Hover a button to see what it runs.
 
 | Button | What it runs | What the audience sees |
 |---|---|---|
-| **F1 · Inject bad data** | emulator `POST /inject`: 50 corrupt events (mixed) and a 15 s field rename | The validator and the DLQ arrow turn red, and the DLQ count climbs. For the 15 s of the rename, every event is renamed, so the live view has nothing new and Freshness turns red too. |
-| **Recover F1 · replay** | ADR-0009's operator steps: the two renames into `aliases.json`, then `pulsectl dlq replay --run <run> --reason missing_field`. Afterwards it puts `aliases.json` back, as `make f1` does. It waits for the rename to end first. | Replayed climbs. The 50 corrupt events stay in the DLQ, as they should. The log gives the replayed count and the time. |
-| **F2 · Kill Flink** | `docker compose kill flink-taskmanager` | Flink is DOWN within one scrape (5 s). TimescaleDB and the two arrows into it turn red, and "seconds behind" climbs by about one second every second. The log records when the live view went stale and when the lag passed two checkpoints. |
-| **Recover F2 · restart** | `docker compose start flink-taskmanager`. It is refused until F2 has shown (the live view stale), as the drill waits for detection: right after the kill, the job still reads RUNNING. | RESTORING, then RUNNING. Flink restores its checkpoint, and the arrows show the catch-up burst. Once the live view is fresh, the log checks storage: events missing and events stored twice, across every device, from just before the kill. |
+| **F1 · Inject bad data** | emulator `POST /inject`: 50 corrupt events (mixed) and a 15 s field rename | The validator, the arrow into quarantine and Quarantine turn amber, and its held count climbs. For the 15 s of the rename, every event is renamed, so nothing valid flows: the arrows after the validator and the Database turn red. |
+| **F1 · Map fields and replay** | ADR-0009's operator steps: the two renames into `aliases.json`, then `pulsectl dlq replay --run <run> --reason missing_field`. Afterwards it puts `aliases.json` back, as `make f1` does. It waits for the rename to end first. | Replayed climbs. The 50 corrupt events stay in the DLQ, as they should. The log gives the replayed count and the time. |
+| **F2 · Kill Flink** | `docker compose kill flink-taskmanager` | Flink is Down within one scrape (5 s). The arrows into and out of Flink and the Database turn red, and the Clean log's backlog climbs by about one second every second. The log records when the live view went stale and when the lag passed two checkpoints. |
+| **F2 · Restart Flink** | `docker compose start flink-taskmanager`. It is refused until F2 has shown (the live view stale), as the drill waits for detection: right after the kill, the job still reads RUNNING. | Restoring (blue), then Running. Flink restores its checkpoint, and the arrows show the catch-up burst. Once the live view is fresh, the log checks storage: events missing and events stored twice, across every device, from just before the kill. |
 | **New run** | emulator `POST /reset`, then `pulsectl run start --profile $DEMO_PROFILE` | The per-run counts start again from 0 |
 | **Reset** | emulator `POST /reset`; it starts the TaskManager if it is down, and takes the F1 renames out of `aliases.json` if a recovery left them there | Everything back to normal. Reset is always allowed. |
 
@@ -73,12 +92,12 @@ For the measured detection and recovery times, see benchmarks REL-06-F1 and REL-
 
 | Time | Do | Say |
 |---|---|---|
-| 0:00 | The dashboard in kiosk mode, a run going | Walk the diagram left to right: 200 wearables, one TCP stream, two Kafka topics, the validator, Flink, TimescaleDB. Everything is green, and every arrow is live. |
+| 0:00 | The dashboard in kiosk mode, a run going | Walk the diagram left to right: 200 wearables, one TCP stream, two Kafka topics, the validator, Flink, TimescaleDB. Everything is green: nothing is wrong, and every arrow is live. |
 | 0:45 | **F1 · Inject bad data**, Confirm | Bad lines do not stop the pipeline. They go to the DLQ, with their reason. The demo log has the detection time. |
-| 1:45 | **Recover F1 · replay**, Confirm | The operator maps the renamed fields and replays. The replayed rows are stored, and the corrupt ones stay in the DLQ. |
+| 1:45 | **F1 · Map fields and replay**, Confirm | The operator maps the renamed fields and replays. The replayed rows are stored, and the corrupt ones stay in the DLQ. |
 | 2:30 | **F2 · Kill Flink**, Confirm | Flink is gone. The live view goes stale, and the lag grows by one second every second. |
-| 3:30 | **Recover F2 · restart**, Confirm | Flink restores its checkpoint and catches up. Wait for the log: 0 missing, 0 stored twice. |
-| 4:30 | Point at Unaccounted | Reconciliation checks every expected event, and the count is back to 0 (within 60 s). |
+| 3:30 | **F2 · Restart Flink**, Confirm | Flink restores its checkpoint and catches up. Wait for the log: 0 missing, 0 stored twice. |
+| 4:30 | Point at Reconciliation | Reconciliation checks every expected event, and the count is back to 0 (within 60 s). |
 
 Before the session, press **New run**, so the per-run counts start at 0.
 
@@ -136,6 +155,11 @@ sequenceDiagram
 - **A button does nothing.** Check `docker logs pulse-demo-control` and that the page
   is on `localhost:3000` or `127.0.0.1:3000`. Another host or port is not an allowed
   origin: set `ALLOWED_ORIGINS` in the override.
+- **No logos on the diagram.** Grafana is running without the override's `icons/`
+  mount. Recreate it: `make demo`. (The logos are background images because Grafana
+  11.6's icon element blinks on every refresh; see `build_dashboard.py`.)
+- **The panels under the diagram are light.** The URL lacks `&theme=dark`, and your
+  Grafana profile is on the light theme. Use the URL at the top.
 - **Stuck in a failure.** Press **Reset**. From a terminal:
   `curl -X POST -H 'X-Grafana-Action: 1' localhost:9110/reset`.
 - **The buttons cannot be used at all.** `make f1 RUNS=1` and `make f2 RUNS=1` run

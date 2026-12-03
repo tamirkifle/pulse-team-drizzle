@@ -16,7 +16,7 @@ up:              ## start the core stack and submit the thin-slice Flink job (on
 
 demo:            ## REL-08: the core stack + the Pulse Demo dashboard and its F1/F2 buttons (DEMO_PROFILE=soak-200)
 	COMPOSE_FILE=docker-compose.yml:docker-compose.demo.yml $(COMPOSE) up -d --build
-	@echo "  demo       http://localhost:$${GRAFANA_PORT:-3000}/d/pulse-demo?kiosk   (admin/admin)"
+	@echo "  demo       http://localhost:$${GRAFANA_PORT:-3000}/d/pulse-demo?kiosk&theme=dark&autofitpanels&_dash.hideTimePicker&_dash.hideLinks   (admin/admin)"
 	@echo "  control    http://localhost:$${DEMO_CONTROL_PORT:-9110}/status"
 	@echo "  first run  press New run on the dashboard, or: make demo-run"
 
