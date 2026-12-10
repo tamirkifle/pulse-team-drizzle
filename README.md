@@ -17,18 +17,18 @@ you can copy.
 - **Docker Desktop**, open and running. Use a recent version (Docker Engine 25 or
   newer): with Docker 24, the Flink image fails to build on `ADD --checksum`.
 - **Git** and **make**. On Windows, run everything inside **WSL 2 (Ubuntu)**.
-- **8 GB of RAM** is enough. The stack idles at about 1.3 GB and aims to stay under
-  3.5 GB ([deployment](docs/architecture/deployment.md#resources)).
+- **8 GB of RAM** is enough. The stack idles at about 1.3 GB, peaks at about 2.6 GB at
+  `soak-200`, and aims to stay under 3.5 GB ([deployment](docs/architecture/deployment.md#resources)).
 
 ### 2. Get the code
 
 ```bash
 git clone https://github.com/tamirkifle/pulse-team-drizzle.git
 cd pulse-team-drizzle
-git checkout development
+git checkout v1.0
 ```
 
-Work happens on `development`; `main` is behind it.
+`v1.0` is the hand-off release. Work happens on `development`.
 
 ### 3. Check the ports are free
 
@@ -60,8 +60,9 @@ again is safe.
 ### 5. Open the live view
 
 Give it about a minute after `make up` (if the page says *connection refused*, Grafana is still starting). Then open <http://localhost:3000> and log in with `admin` / `admin` (skip the password
-change). Go to **Dashboards → Pulse → Pulse · Live view**. **Pulse · History** is in
-the same folder.
+change). Go to **Dashboards → Pulse → Pulse · Live view**. **Pulse · Trust and health**
+(stored, DLQ by reason, unaccounted, ingest rate, lag, end-to-end delay) and
+**Pulse · History** are in the same folder.
 
 `make up` also starts the processing job, so within about a minute the live view shows
 the emulator's 10 devices as **active**, with freshness under 5 s. To check the job is
@@ -87,7 +88,27 @@ The active ones turn silent after 5 s unless you run it again. Remove them with:
 docker exec pulse-timescaledb psql -U pulse -d pulse -c "DELETE FROM device_state WHERE source_id = 'sample';"
 ```
 
-### 6. Stop
+### 6. Use it
+
+| To | Run |
+|---|---|
+| Start a measured run at 200 devices | `make reset`, then `make run-start PROFILE=soak-200` (prints the `run_id`) |
+| Inject a failure | `make f1` (bad-data burst) or `make f2` (Flink TaskManager killed); each is timed and written to `src/reliability-devops/drills/results/`. By hand: `curl -X POST localhost:9001/inject -H 'Content-Type: application/json' -d '{"scenario":"dropout"}'` ([emulator](emulator/README.md)) |
+| Replay the DLQ after a fix | `make dlq-replay ARGS="--run <run_id> --reason missing_field"` ([ADR-0009](docs/decisions/adr/0009-dlq-replay-path.md)) |
+| Account for every event of a run | `make recon-final RUN=<run_id>` after the next run has started; exit 0 means 0 unexplained |
+| Run the 30-min M1 check | `src/processing/reconciliation/m1.sh 30` |
+| Operate it day to day | the [runbook](docs/runbook.md) |
+
+### 7. Get at the data
+
+| Data | Where |
+|---|---|
+| Events, current state, DLQ, accounting | TimescaleDB: `make psql`, then tables `telemetry` (every stored event), `telemetry_1m` (minute history), `device_state` (latest per device), `dlq_events` (rejected events and their reason), `ingest_ledger` (connects, disconnects, gaps), `reconciliation_final` (each run's final count) |
+| Raw stream | Kafka topics `raw-events`, `ingest-ledger`, `valid-events`, `dlq-events`: `make topics`, `make tail-raw`, `make counts` |
+| Health metrics | Prometheus at <http://localhost:9090>; the Grafana dashboards above |
+| Field meanings | the [data contracts](docs/contracts/README.md) |
+
+### 8. Stop
 
 ```bash
 make down    # stop everything, keep the data

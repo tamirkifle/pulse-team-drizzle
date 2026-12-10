@@ -1,11 +1,12 @@
 # Tests
 
 ```bash
-pip install -r tests/requirements.txt
+pip install -r tests/requirements.txt -r src/ingestion/requirements.txt
 
 pytest tests/unit tests/contract     # no Docker needed, runs in CI
 pytest                               # everything; smoke skips if the stack is down
 make up && pytest                    # everything, for real
+CONNECTOR_TEST_HOOKS=1 make up       # also runs T1.7 (the 5 s test disconnect)
 ```
 
 | Layer | Needs | What it protects |

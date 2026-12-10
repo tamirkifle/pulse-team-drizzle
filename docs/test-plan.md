@@ -210,7 +210,8 @@ inserts rows straight into TimescaleDB.
 | T1.9 Cost | `soak-200`, then the host ceiling | Connector CPU per event is measured |
 
 T1.3, T1.4 and T1.7 are automated in `tests/smoke/test_watchdog.py` (`make up` first).
-T1.7 uses the connector's test hook (`SIGUSR2`, on when `CONNECTOR_TEST_HOOKS=1`), and
+T1.7 uses the connector's test hook (`SIGUSR2`, off by default; start the stack with
+`CONNECTOR_TEST_HOOKS=1 make up` to turn it on), and
 T1.3 runs only with `WATCHDOG_T13=1`, because it waits for a real eviction. Each
 checks the `gap` record against `raw-events`: the missing seqs must be exactly its ranges.
 

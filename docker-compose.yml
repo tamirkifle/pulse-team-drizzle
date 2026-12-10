@@ -175,8 +175,9 @@ services:
       RAW_TOPIC: raw-events
       LEDGER_TOPIC: ingest-ledger
       METRICS_PORT: "8000"
-      # test only (T1.7): SIGUSR2 drops the connection for 5 s. "0" turns it off.
-      CONNECTOR_TEST_HOOKS: "1"
+      # test only (T1.7): SIGUSR2 drops the connection for 5 s. Off by default; turn it on
+      # for T1.7 and the M1 gap run with `CONNECTOR_TEST_HOOKS=1 make up`.
+      CONNECTOR_TEST_HOOKS: "${CONNECTOR_TEST_HOOKS:-0}"
     expose: ["8000"]                   # /metrics for Prometheus, on the compose network only
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:8000/metrics',timeout=3)\""]
