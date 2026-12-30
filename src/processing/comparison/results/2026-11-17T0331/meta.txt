@@ -1,0 +1,4 @@
+date        2026-11-17T03:31:39Z
+commit      593309a (dirty)
+profile     soak-200; runs 3; warm-up 60 s; window 600 s; backlog 900 s; Spark max offsets 10000
+docker      29.9.2 (16 CPU, 6211960832 bytes)

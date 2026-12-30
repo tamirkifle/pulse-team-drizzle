@@ -7,9 +7,11 @@ Operator and test harnesses. **None of this is part of the delivered pipeline.**
 | `pulse-console/` | Web UI: drive the emulator, watch detection live |
 | `loss-monitor/` | Terminal detector + the 60-second review demo |
 | `baseline-probe/` | The "before" numbers for Section 9 |
+| `bench/` | `make bench`: the unified bench for the benchmarks rows the docs cite (REL-06) |
 
-All three speak only the documented interface (TCP 9000, HTTP 9001). None reads
-`emulator.py`.
+The first three speak only the documented interface (TCP 9000, HTTP 9001). The bench
+reads the running stack (the emulator's HTTP API, TimescaleDB, Prometheus, Flink and
+Docker). None reads `emulator.py`.
 
 ## On the duplication
 

@@ -105,6 +105,18 @@ CREATE TABLE reconciliation (
     PRIMARY KEY (source_id, run_id, device_id, seq)
 );
 
+-- ----------------------------------------------------- reconciliation_final
+-- One row per run once make recon-final has run (#98): when, and the run's totals.
+-- Writer: the reconciliation job's final pass (upsert, so a re-run replaces the row).
+CREATE TABLE reconciliation_final (
+    source_id    text        NOT NULL,
+    run_id       text        NOT NULL,
+    finalized_at timestamptz NOT NULL,
+    expected     integer     NOT NULL,   -- expected seqs the final pass counted
+    unaccounted  integer     NOT NULL,   -- pipeline_loss + unexplained; 0 passes M1
+    PRIMARY KEY (source_id, run_id)
+);
+
 -- ------------------------------------------------------------ ingest_ledger
 -- A copy of the ingest-ledger topic. Writer: the ingest sink.
 CREATE TABLE ingest_ledger (

@@ -1,6 +1,6 @@
 # Contract: valid-events
 
-**Version:** v1 · 2026-10-29 (open questions settled, see [Decisions](#decisions-v1) and [L-contracts-v1](../decisions/log.md))
+**Version:** v1.1 · 2026-11-07: the alias map's format and reload (ING-06, [L-replay](../decisions/log.md)). v1 · 2026-10-29 (open questions settled, see [Decisions](#decisions-v1) and [L-contracts-v1](../decisions/log.md))
 **Producer:** Ingestion (validator) · **Consumers:** Processing (Flink; Spark for the comparison slice only)
 **Decided by:** [ADR-0001](../decisions/adr/0001-ingest-boundary.md), [ADR-0004](../decisions/adr/0004-ingestion-stack.md) (Draft), [L-schema](../decisions/log.md), [L-keys](../decisions/log.md) (Draft)
 
@@ -59,6 +59,15 @@ changes, the ranges change with it, and so does `contract_version`.
   `aliases_applied`. Live lines are never mapped: mapping them automatically is
   stretch goal S1. Adding a rename to this file is the "update validation" step of
   F1 ([ADR-0009](../decisions/adr/0009-dlq-replay-path.md)).
+  - The file is `{"version": n, "aliases": {"hr_bpm": "heart_rate_bpm", "spo2": "spo2_pct"}}`.
+    It ships empty (`version` 0). Raise `version` with every change.
+  - A field is mapped only when its schema name is absent. If both are present, the
+    line fails as it is.
+  - The validator re-reads the file when it changes, so an edit applies to the next
+    replayed line with no restart. A file it cannot read keeps the previous map.
+  - A replayed line that fails again keeps its original bytes in
+    [dlq-events](dlq-events.md); its `contract_version` also carries `+a<n>` when an
+    alias was applied.
 - **A late event is valid.** Lateness is decided by Processing in event time, not
   here ([ADR-0002](../decisions/adr/0002-correctness-model.md)).
 - **A duplicate is valid.** De-duplication is done by Processing and the database

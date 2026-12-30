@@ -1,0 +1,16 @@
+run	against	pipeline_minutes	other_minutes	one_side_only	differ
+r-20261117-0332-cf411f	telemetry_spark_1m	4374	4374	0	0
+r-20261117-0343-ea41f8	telemetry_spark_1m	4579	4579	0	0
+r-20261117-0355-05c02b	telemetry_spark_1m	5777	5777	0	0
+r-20261117-0410-9b36af	telemetry_spark_1m	4416	4416	0	0
+r-20261117-0421-fcf793	telemetry_spark_1m	4582	4582	0	0
+r-20261117-0433-ef76cc	telemetry_spark_1m	4449	4449	0	0
+r-20261117-0538-2bcf43	telemetry_spark_1m	8415	8415	0	0
+r-20261117-0600-bf7832	telemetry_spark_1m	8414	8414	0	0
+r-20261117-0622-138547	telemetry_spark_1m	10095	10095	0	0
+r-20261117-0444-a223a9	telemetry_flink_1m	4555	4555	0	0
+r-20261117-0456-028cbd	telemetry_flink_1m	4375	4375	0	0
+r-20261117-0507-96d97b	telemetry_flink_1m	11579	11579	0	0
+r-20261117-0649-6aeafc	telemetry_flink_1m	6494	6494	0	0
+r-20261117-0706-34336d	telemetry_flink_1m	6275	6275	0	0
+r-20261117-0722-15147a	telemetry_flink_1m	14707	14707	0	0

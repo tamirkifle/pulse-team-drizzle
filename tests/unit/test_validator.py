@@ -3,7 +3,7 @@ The three worked examples in contracts/dlq-events.md, run through the real
 mapping. Messages come verbatim from jsonschema, so these assert reason_code,
 rule and the set of failures - the fields a GROUP BY and a replay depend on.
 """
-import base64, json, pathlib, sys
+import base64, json, os, pathlib, sys
 import pytest
 from jsonschema import Draft7Validator
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
@@ -103,3 +103,135 @@ def test_the_exact_bytes_are_kept_for_replay():
 def test_contract_version_is_the_schema_digest():
     _, version = val.load_schema(ROOT / "emulator" / "schema.json")
     assert len(version) == 12 and int(version, 16) >= 0
+
+
+# --------------------------------------------------- alias map (ING-06)
+
+RENAMES = {"hr_bpm": "heart_rate_bpm", "spo2": "spo2_pct"}
+REPLAY_ENV = dict(ENV, connection_id="replay-20261107-1922-a7f3c2", line_no=1,
+                  origin="dlq_replay", replay_of="emu-1:c-0001:812")
+
+
+class Msg:
+    def __init__(self, value, env):
+        self._v = value
+        self._h = [(k, str(v).encode()) for k, v in env.items() if v is not None]
+
+    def value(self):
+        return self._v
+
+    def headers(self):
+        return self._h
+
+    def key(self):
+        return b"pulse-dev-003"
+
+
+class Producer:
+    def __init__(self):
+        self.sent = []
+
+    def produce(self, topic, key=None, value=None):
+        self.sent.append((topic, json.loads(value)))
+
+
+def renamed_line(**extra):
+    obj = json.loads(sample("normal.json"))
+    obj["hr_bpm"] = obj.pop("heart_rate_bpm")
+    obj["spo2"] = obj.pop("spo2_pct")
+    obj.update(extra)
+    return json.dumps(obj).encode()
+
+
+def alias_map(tmp_path, version=1, aliases=RENAMES):
+    path = tmp_path / "aliases.json"
+    path.write_text(json.dumps({"version": version, "aliases": aliases}))
+    return val.AliasMap(str(path))
+
+
+def handled(line, env, aliases):
+    p = Producer()
+    val.handle(p, Msg(line, env), V, "4346cc5e5b88", aliases)
+    return p.sent[0]
+
+
+def test_a_replayed_renamed_line_passes_with_the_alias_map(tmp_path):
+    topic, rec = handled(renamed_line(), REPLAY_ENV, alias_map(tmp_path))
+    assert topic == val.VALID_TOPIC
+    assert rec["aliases_applied"] == ["heart_rate_bpm", "spo2_pct"]
+    assert rec["contract_version"] == "4346cc5e5b88+a1"
+    assert "hr_bpm" not in rec and rec["heart_rate_bpm"] == json.loads(sample("normal.json"))["heart_rate_bpm"]
+    assert rec["origin"] == "dlq_replay" and rec["replay_of"] == "emu-1:c-0001:812"
+
+
+def test_a_live_renamed_line_is_never_mapped(tmp_path):
+    """Mapping live lines is stretch goal S1 (valid-events.md#rules)."""
+    topic, rec = handled(renamed_line(), ENV, alias_map(tmp_path))
+    assert topic == val.DLQ_TOPIC
+    assert rec["reason_code"] == "missing_field"
+    assert rec["contract_version"] == "4346cc5e5b88"
+
+
+def test_a_replayed_line_that_still_fails_keeps_its_original_bytes(tmp_path):
+    line = renamed_line(battery_pct=500)
+    topic, rec = handled(line, REPLAY_ENV, alias_map(tmp_path))
+    assert topic == val.DLQ_TOPIC
+    assert rec["reason_code"] == "out_of_range"
+    assert base64.b64decode(rec["raw_line_b64"]) == line          # not the mapped object
+    assert rec["contract_version"] == "4346cc5e5b88+a1"            # the map was applied
+    assert rec["replay_of"] == "emu-1:c-0001:812"
+    assert rec["dlq_id"] == "emu-1:replay-20261107-1922-a7f3c2:1"
+
+
+def test_a_schema_name_already_present_is_not_overwritten(tmp_path):
+    line = renamed_line(heart_rate_bpm=99.0)
+    topic, rec = handled(line, REPLAY_ENV, alias_map(tmp_path))
+    assert topic == val.DLQ_TOPIC
+    assert rec["reason_code"] == "unknown_field"          # hr_bpm is still there
+    assert rec["contract_version"] == "4346cc5e5b88+a1"   # spo2 was mapped
+
+
+def test_aliases_never_chain():
+    """Each rename is checked against the line as received, whatever the dict order."""
+    for aliases in ({"a": "b", "b": "c"}, {"b": "c", "a": "b"}):
+        out, applied = val.apply_aliases({"a": 1}, aliases)
+        assert out == {"b": 1} and applied == ["b"]
+
+
+def test_an_empty_map_changes_nothing(tmp_path):
+    topic, rec = handled(renamed_line(), REPLAY_ENV, alias_map(tmp_path, 0, {}))
+    assert topic == val.DLQ_TOPIC
+    assert rec["contract_version"] == "4346cc5e5b88"
+
+
+def test_the_repo_alias_map_ships_empty():
+    """F1's "update validation" step adds the rename (ADR-0009, T2.8)."""
+    doc = json.loads((ROOT / "src" / "ingestion" / "validator" / "aliases.json").read_text())
+    assert doc == {"version": 0, "aliases": {}}
+
+
+def test_an_edit_applies_to_the_next_replayed_line(tmp_path):
+    amap = alias_map(tmp_path, 0, {})
+    assert handled(renamed_line(), REPLAY_ENV, amap)[0] == val.DLQ_TOPIC
+    # an editor's save: write a new file, rename it over the old one
+    new = tmp_path / "new.json"
+    new.write_text(json.dumps({"version": 1, "aliases": RENAMES}))
+    new.replace(tmp_path / "aliases.json")
+    assert handled(renamed_line(), REPLAY_ENV, amap)[0] == val.VALID_TOPIC
+
+
+def test_an_unreadable_map_keeps_the_previous_one(tmp_path):
+    amap = alias_map(tmp_path)
+    assert amap.current() == (1, RENAMES)
+    path = tmp_path / "aliases.json"
+    for bad in ('{"version": 2, "aliases": {"hr_bpm": 7}}', '{"version": "2"}', "{not json"):
+        path.write_text(bad)
+        os.utime(path, ns=(path.stat().st_atime_ns, path.stat().st_mtime_ns + 1_000_000))
+        assert amap.current() == (1, RENAMES)
+
+
+def test_a_missing_map_is_the_empty_map(tmp_path):
+    amap = val.AliasMap(str(tmp_path / "absent.json"))
+    assert amap.current() == (0, {})
+    topic, _ = handled(renamed_line(), REPLAY_ENV, amap)
+    assert topic == val.DLQ_TOPIC

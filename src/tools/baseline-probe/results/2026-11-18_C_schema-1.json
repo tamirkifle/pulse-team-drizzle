@@ -1,0 +1,127 @@
+{
+  "result": {
+    "profile": "soak-200",
+    "devices_seen": 200,
+    "wall_s": 45.0,
+    "received": 6640,
+    "throughput_ev_s": 147.6,
+    "emulator_events_emitted": 14853,
+    "classification": {
+      "valid": 4439,
+      "malformed": 0,
+      "schema_drift": 2201,
+      "out_of_range": 0,
+      "missing_fields": 0
+    },
+    "pct_not_trustworthy": 33.15,
+    "pct_schema_drift": 33.15,
+    "seq_gap_total_missing": 0,
+    "seq_gap_devices": 0,
+    "out_of_order_events": 0,
+    "lag_s": {
+      "p50": 0.003,
+      "p95": 0.004,
+      "max": 0.014
+    },
+    "disconnect": null,
+    "control_record_entries": 6,
+    "control_record_anomalies": [
+      {
+        "ts": "2026-11-18T17:11:50.836Z",
+        "kind": "anomaly",
+        "scenario": "schema-change",
+        "anomaly_id": "a-0005",
+        "details": {
+          "window_s": 15.0,
+          "mapping": {
+            "hr_bpm": "heart_rate_bpm",
+            "spo2": "spo2_pct"
+          },
+          "note": "new field names appear, old ones dropped; reverts automatically when the window ends"
+        }
+      },
+      {
+        "ts": "2026-11-18T17:12:07.089Z",
+        "kind": "anomaly",
+        "scenario": "schema-change",
+        "anomaly_id": "a-0006",
+        "details": {
+          "event": "schema_reverted",
+          "note": "field names restored to the documented schema"
+        }
+      }
+    ],
+    "gap_sample": []
+  },
+  "gaps": [],
+  "control_record": [
+    {
+      "ts": "2026-11-18T17:10:39.650Z",
+      "kind": "control",
+      "scenario": "profile",
+      "anomaly_id": "a-0001",
+      "details": {
+        "profile": "normal-10",
+        "device_count": 10,
+        "events_per_sec_per_device": 1.0
+      }
+    },
+    {
+      "ts": "2026-11-18T17:10:39.663Z",
+      "kind": "lifecycle",
+      "scenario": "normal",
+      "anomaly_id": "a-0002",
+      "details": {
+        "event": "stream_started",
+        "profile": "normal-10",
+        "data_port": 9000
+      }
+    },
+    {
+      "ts": "2026-11-18T17:10:45.599Z",
+      "kind": "control",
+      "scenario": "profile",
+      "anomaly_id": "a-0003",
+      "details": {
+        "profile": "soak-200",
+        "device_count": 200,
+        "events_per_sec_per_device": 1.0
+      }
+    },
+    {
+      "ts": "2026-11-18T17:11:35.785Z",
+      "kind": "control",
+      "scenario": "profile",
+      "anomaly_id": "a-0004",
+      "details": {
+        "profile": "soak-200",
+        "device_count": 200,
+        "events_per_sec_per_device": 1.0
+      }
+    },
+    {
+      "ts": "2026-11-18T17:11:50.836Z",
+      "kind": "anomaly",
+      "scenario": "schema-change",
+      "anomaly_id": "a-0005",
+      "details": {
+        "window_s": 15.0,
+        "mapping": {
+          "hr_bpm": "heart_rate_bpm",
+          "spo2": "spo2_pct"
+        },
+        "note": "new field names appear, old ones dropped; reverts automatically when the window ends"
+      }
+    },
+    {
+      "ts": "2026-11-18T17:12:07.089Z",
+      "kind": "anomaly",
+      "scenario": "schema-change",
+      "anomaly_id": "a-0006",
+      "details": {
+        "event": "schema_reverted",
+        "note": "field names restored to the documented schema"
+      }
+    }
+  ]
+}

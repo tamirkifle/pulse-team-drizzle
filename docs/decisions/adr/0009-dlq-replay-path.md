@@ -25,10 +25,12 @@ simple, with no special reprocessing machinery
 
 ## Decision
 
-- **An operator runs `pulsectl dlq replay`.** This tool is planned and does not exist
-  yet. It selects DLQ rows whose `replayed_at` is empty (by run, reason or time), sets it,
-  and re-publishes each original line's exact bytes (`raw_line_b64`) to `raw-events`, with the headers `origin=dlq_replay` and
-  `replay_of=<dlq_id>`.
+- **An operator runs `pulsectl dlq replay`** (`make dlq-replay`). It selects DLQ rows
+  whose `replayed_at` is empty (by run, reason or time) and re-publishes each original
+  line's exact bytes (`raw_line_b64`) to `raw-events`, with the headers
+  `origin=dlq_replay` and `replay_of=<dlq_id>`. It sets `replayed_at` once Kafka
+  acknowledges the line, so a crash re-sends a line rather than losing it
+  ([dlq-events](../../contracts/dlq-events.md#replay), [L-replay](../log.md)).
 - **The replayed line goes through the validator again**, with the current rules. If
   it passes, it is stored, and its outcome becomes O8 (recovered,
   [ADR-0002](0002-correctness-model.md)). If it fails, the validator writes a new DLQ record

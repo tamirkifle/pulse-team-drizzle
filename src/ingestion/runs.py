@@ -54,12 +54,13 @@ class RunStart:
 
 
 class _Device:
-    __slots__ = ("run", "prev_run", "last_seq", "last_ts", "reset_seq", "reset_ts")
+    __slots__ = ("run", "prev_run", "last_seq", "last_ts", "reset_seq", "reset_ts", "unheard")
 
     def __init__(self, run, seq, ts):
         self.run, self.prev_run = run, None
         self.last_seq, self.last_ts = seq, ts
         self.reset_seq = self.reset_ts = None
+        self.unheard = False        # moved by switch_all, no line of its own since
 
 
 class RunTracker:
@@ -104,16 +105,23 @@ class RunTracker:
         emulator's launch entry), so a later profile change is still found. It
         also keeps the straggler rule: an older line goes to the previous run.
         forget=True (the emulator restarted, so nothing of the old run can still
-        arrive) drops every device instead."""
+        arrive) drops every device instead.
+
+        Each device stays unheard until its next line: one the new run does not
+        have (it has fewer devices), or one in a dropout, is moved on to the
+        newest run by assign() if a later run has started by then (#94)."""
         start = self._start(cause, at_ts.encode() if at_ts else None)
         if forget or at_ts is None:
             self._devices.clear()
             return start
         t = at_ts.encode()
         for st in self._devices.values():
-            st.prev_run, st.run = st.run, self.newest
+            if not st.unheard:      # an unheard device was never in st.run
+                st.prev_run = st.run
+            st.run = self.newest
             st.reset_seq, st.reset_ts = 0, t
             st.last_seq, st.last_ts = 0, t
+            st.unheard = True
         return start
 
     def assign(self, device, seq, ts):
@@ -129,6 +137,19 @@ class RunTracker:
             return st.run, None
         if st.reset_ts is not None and ts < st.reset_ts and seq >= st.reset_seq:
             return st.prev_run, None            # old-run straggler
+        if st.unheard:
+            # The device's first line since switch_all. If a later run started
+            # in the meantime, the device was not heard in the switch run: it
+            # joins the newest without a reset line (its seq 1 is above
+            # last_seq 0). A line older than the newest run's start is a late
+            # line and stays in the switch run.
+            st.unheard = False
+            first = self._newest_first_ts
+            if st.run != self.newest and (first is None or ts >= first):
+                st.run = self.newest            # prev_run stays its last real run
+                st.reset_seq, st.reset_ts = seq, ts
+            st.last_seq, st.last_ts = seq, ts
+            return st.run, None
         # <=, not <: a second profile change during the run's first pass sends
         # seq 1 again after seq 1 (a profile change waits for the current pass)
         if seq <= st.last_seq and ts > st.last_ts:

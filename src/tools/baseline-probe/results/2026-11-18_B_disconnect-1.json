@@ -1,0 +1,1508 @@
+{
+  "result": {
+    "profile": "soak-200",
+    "devices_seen": 200,
+    "wall_s": 44.99,
+    "received": 5895,
+    "throughput_ev_s": 147.4,
+    "emulator_events_emitted": 7436,
+    "classification": {
+      "valid": 5895,
+      "malformed": 0,
+      "schema_drift": 0,
+      "out_of_range": 0,
+      "missing_fields": 0
+    },
+    "pct_not_trustworthy": 0.0,
+    "pct_schema_drift": 0.0,
+    "seq_gap_total_missing": 752,
+    "seq_gap_devices": 200,
+    "out_of_order_events": 0,
+    "lag_s": {
+      "p50": 0.003,
+      "p95": 0.004,
+      "max": 0.018
+    },
+    "disconnect": {
+      "at_s": 15.0,
+      "duration_s": 5.01,
+      "events_lost_by_seq_gap": 752
+    },
+    "control_record_entries": 3,
+    "control_record_anomalies": [],
+    "gap_sample": [
+      {
+        "device": "pulse-dev-077",
+        "from_seq": 15,
+        "to_seq": 19,
+        "missing": 3,
+        "at_s": 20.013
+      },
+      {
+        "device": "pulse-dev-078",
+        "from_seq": 15,
+        "to_seq": 19,
+        "missing": 3,
+        "at_s": 20.019
+      },
+      {
+        "device": "pulse-dev-079",
+        "from_seq": 15,
+        "to_seq": 19,
+        "missing": 3,
+        "at_s": 20.026
+      },
+      {
+        "device": "pulse-dev-080",
+        "from_seq": 15,
+        "to_seq": 19,
+        "missing": 3,
+        "at_s": 20.032
+      },
+      {
+        "device": "pulse-dev-081",
+        "from_seq": 15,
+        "to_seq": 19,
+        "missing": 3,
+        "at_s": 20.039
+      }
+    ]
+  },
+  "gaps": [
+    {
+      "device": "pulse-dev-077",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.013
+    },
+    {
+      "device": "pulse-dev-078",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.019
+    },
+    {
+      "device": "pulse-dev-079",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.026
+    },
+    {
+      "device": "pulse-dev-080",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.032
+    },
+    {
+      "device": "pulse-dev-081",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.039
+    },
+    {
+      "device": "pulse-dev-082",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.046
+    },
+    {
+      "device": "pulse-dev-083",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.051
+    },
+    {
+      "device": "pulse-dev-084",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.058
+    },
+    {
+      "device": "pulse-dev-085",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.065
+    },
+    {
+      "device": "pulse-dev-086",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.073
+    },
+    {
+      "device": "pulse-dev-087",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.08
+    },
+    {
+      "device": "pulse-dev-088",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.087
+    },
+    {
+      "device": "pulse-dev-089",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.093
+    },
+    {
+      "device": "pulse-dev-090",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.1
+    },
+    {
+      "device": "pulse-dev-091",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.107
+    },
+    {
+      "device": "pulse-dev-092",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.112
+    },
+    {
+      "device": "pulse-dev-093",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.119
+    },
+    {
+      "device": "pulse-dev-094",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.124
+    },
+    {
+      "device": "pulse-dev-095",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.131
+    },
+    {
+      "device": "pulse-dev-096",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.138
+    },
+    {
+      "device": "pulse-dev-097",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.146
+    },
+    {
+      "device": "pulse-dev-098",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.152
+    },
+    {
+      "device": "pulse-dev-099",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.158
+    },
+    {
+      "device": "pulse-dev-100",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.165
+    },
+    {
+      "device": "pulse-dev-101",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.172
+    },
+    {
+      "device": "pulse-dev-102",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.18
+    },
+    {
+      "device": "pulse-dev-103",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.186
+    },
+    {
+      "device": "pulse-dev-104",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.192
+    },
+    {
+      "device": "pulse-dev-105",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.198
+    },
+    {
+      "device": "pulse-dev-106",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.205
+    },
+    {
+      "device": "pulse-dev-107",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.211
+    },
+    {
+      "device": "pulse-dev-108",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.218
+    },
+    {
+      "device": "pulse-dev-109",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.226
+    },
+    {
+      "device": "pulse-dev-110",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.232
+    },
+    {
+      "device": "pulse-dev-111",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.239
+    },
+    {
+      "device": "pulse-dev-112",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.245
+    },
+    {
+      "device": "pulse-dev-113",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.252
+    },
+    {
+      "device": "pulse-dev-114",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.26
+    },
+    {
+      "device": "pulse-dev-115",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.27
+    },
+    {
+      "device": "pulse-dev-116",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.274
+    },
+    {
+      "device": "pulse-dev-117",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.283
+    },
+    {
+      "device": "pulse-dev-118",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.289
+    },
+    {
+      "device": "pulse-dev-119",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.296
+    },
+    {
+      "device": "pulse-dev-120",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.302
+    },
+    {
+      "device": "pulse-dev-121",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.31
+    },
+    {
+      "device": "pulse-dev-122",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.316
+    },
+    {
+      "device": "pulse-dev-123",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.322
+    },
+    {
+      "device": "pulse-dev-124",
+      "from_seq": 15,
+      "to_seq": 19,
+      "missing": 3,
+      "at_s": 20.329
+    },
+    {
+      "device": "pulse-dev-125",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.336
+    },
+    {
+      "device": "pulse-dev-126",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.343
+    },
+    {
+      "device": "pulse-dev-127",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.349
+    },
+    {
+      "device": "pulse-dev-128",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.356
+    },
+    {
+      "device": "pulse-dev-129",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.362
+    },
+    {
+      "device": "pulse-dev-130",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.369
+    },
+    {
+      "device": "pulse-dev-131",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.375
+    },
+    {
+      "device": "pulse-dev-132",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.382
+    },
+    {
+      "device": "pulse-dev-133",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.389
+    },
+    {
+      "device": "pulse-dev-134",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.394
+    },
+    {
+      "device": "pulse-dev-135",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.401
+    },
+    {
+      "device": "pulse-dev-136",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.407
+    },
+    {
+      "device": "pulse-dev-137",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.414
+    },
+    {
+      "device": "pulse-dev-138",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.421
+    },
+    {
+      "device": "pulse-dev-139",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.427
+    },
+    {
+      "device": "pulse-dev-140",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.433
+    },
+    {
+      "device": "pulse-dev-141",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.439
+    },
+    {
+      "device": "pulse-dev-142",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.446
+    },
+    {
+      "device": "pulse-dev-143",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.452
+    },
+    {
+      "device": "pulse-dev-144",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.459
+    },
+    {
+      "device": "pulse-dev-145",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.466
+    },
+    {
+      "device": "pulse-dev-146",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.473
+    },
+    {
+      "device": "pulse-dev-147",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.48
+    },
+    {
+      "device": "pulse-dev-148",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.487
+    },
+    {
+      "device": "pulse-dev-149",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.493
+    },
+    {
+      "device": "pulse-dev-150",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.5
+    },
+    {
+      "device": "pulse-dev-151",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.507
+    },
+    {
+      "device": "pulse-dev-152",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.515
+    },
+    {
+      "device": "pulse-dev-153",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.521
+    },
+    {
+      "device": "pulse-dev-154",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.528
+    },
+    {
+      "device": "pulse-dev-155",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.535
+    },
+    {
+      "device": "pulse-dev-156",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.541
+    },
+    {
+      "device": "pulse-dev-157",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.547
+    },
+    {
+      "device": "pulse-dev-158",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.554
+    },
+    {
+      "device": "pulse-dev-159",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.561
+    },
+    {
+      "device": "pulse-dev-160",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.568
+    },
+    {
+      "device": "pulse-dev-161",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.573
+    },
+    {
+      "device": "pulse-dev-162",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.581
+    },
+    {
+      "device": "pulse-dev-163",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.589
+    },
+    {
+      "device": "pulse-dev-164",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.593
+    },
+    {
+      "device": "pulse-dev-165",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.601
+    },
+    {
+      "device": "pulse-dev-166",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.607
+    },
+    {
+      "device": "pulse-dev-167",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.614
+    },
+    {
+      "device": "pulse-dev-168",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.621
+    },
+    {
+      "device": "pulse-dev-169",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.628
+    },
+    {
+      "device": "pulse-dev-170",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.634
+    },
+    {
+      "device": "pulse-dev-171",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.64
+    },
+    {
+      "device": "pulse-dev-172",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.647
+    },
+    {
+      "device": "pulse-dev-173",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.654
+    },
+    {
+      "device": "pulse-dev-174",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.665
+    },
+    {
+      "device": "pulse-dev-175",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.672
+    },
+    {
+      "device": "pulse-dev-176",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.681
+    },
+    {
+      "device": "pulse-dev-177",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.687
+    },
+    {
+      "device": "pulse-dev-178",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.694
+    },
+    {
+      "device": "pulse-dev-179",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.702
+    },
+    {
+      "device": "pulse-dev-180",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.707
+    },
+    {
+      "device": "pulse-dev-181",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.713
+    },
+    {
+      "device": "pulse-dev-182",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.72
+    },
+    {
+      "device": "pulse-dev-183",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.726
+    },
+    {
+      "device": "pulse-dev-184",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.734
+    },
+    {
+      "device": "pulse-dev-185",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.739
+    },
+    {
+      "device": "pulse-dev-186",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.745
+    },
+    {
+      "device": "pulse-dev-187",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.752
+    },
+    {
+      "device": "pulse-dev-188",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.76
+    },
+    {
+      "device": "pulse-dev-189",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.766
+    },
+    {
+      "device": "pulse-dev-190",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.773
+    },
+    {
+      "device": "pulse-dev-191",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.783
+    },
+    {
+      "device": "pulse-dev-192",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.789
+    },
+    {
+      "device": "pulse-dev-193",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.795
+    },
+    {
+      "device": "pulse-dev-194",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.801
+    },
+    {
+      "device": "pulse-dev-195",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.806
+    },
+    {
+      "device": "pulse-dev-196",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.813
+    },
+    {
+      "device": "pulse-dev-197",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.819
+    },
+    {
+      "device": "pulse-dev-198",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.826
+    },
+    {
+      "device": "pulse-dev-199",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.834
+    },
+    {
+      "device": "pulse-dev-200",
+      "from_seq": 14,
+      "to_seq": 19,
+      "missing": 4,
+      "at_s": 20.841
+    },
+    {
+      "device": "pulse-dev-001",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 20.848
+    },
+    {
+      "device": "pulse-dev-002",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 20.854
+    },
+    {
+      "device": "pulse-dev-003",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 20.86
+    },
+    {
+      "device": "pulse-dev-004",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 20.868
+    },
+    {
+      "device": "pulse-dev-005",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 20.875
+    },
+    {
+      "device": "pulse-dev-006",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 20.882
+    },
+    {
+      "device": "pulse-dev-007",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 20.89
+    },
+    {
+      "device": "pulse-dev-008",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 20.896
+    },
+    {
+      "device": "pulse-dev-009",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 20.903
+    },
+    {
+      "device": "pulse-dev-010",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 20.909
+    },
+    {
+      "device": "pulse-dev-011",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 20.916
+    },
+    {
+      "device": "pulse-dev-012",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 20.922
+    },
+    {
+      "device": "pulse-dev-013",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 20.929
+    },
+    {
+      "device": "pulse-dev-014",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 20.935
+    },
+    {
+      "device": "pulse-dev-015",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 20.941
+    },
+    {
+      "device": "pulse-dev-016",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 20.948
+    },
+    {
+      "device": "pulse-dev-017",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 20.955
+    },
+    {
+      "device": "pulse-dev-018",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 20.962
+    },
+    {
+      "device": "pulse-dev-019",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 20.967
+    },
+    {
+      "device": "pulse-dev-020",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 20.974
+    },
+    {
+      "device": "pulse-dev-021",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 20.982
+    },
+    {
+      "device": "pulse-dev-022",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 20.989
+    },
+    {
+      "device": "pulse-dev-023",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 20.996
+    },
+    {
+      "device": "pulse-dev-024",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.006
+    },
+    {
+      "device": "pulse-dev-025",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.009
+    },
+    {
+      "device": "pulse-dev-026",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.016
+    },
+    {
+      "device": "pulse-dev-027",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.023
+    },
+    {
+      "device": "pulse-dev-028",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.03
+    },
+    {
+      "device": "pulse-dev-029",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.037
+    },
+    {
+      "device": "pulse-dev-030",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.044
+    },
+    {
+      "device": "pulse-dev-031",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.051
+    },
+    {
+      "device": "pulse-dev-032",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.058
+    },
+    {
+      "device": "pulse-dev-033",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.065
+    },
+    {
+      "device": "pulse-dev-034",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.072
+    },
+    {
+      "device": "pulse-dev-035",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.079
+    },
+    {
+      "device": "pulse-dev-036",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.087
+    },
+    {
+      "device": "pulse-dev-037",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.092
+    },
+    {
+      "device": "pulse-dev-038",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.099
+    },
+    {
+      "device": "pulse-dev-039",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.105
+    },
+    {
+      "device": "pulse-dev-040",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.111
+    },
+    {
+      "device": "pulse-dev-041",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.117
+    },
+    {
+      "device": "pulse-dev-042",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.123
+    },
+    {
+      "device": "pulse-dev-043",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.13
+    },
+    {
+      "device": "pulse-dev-044",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.137
+    },
+    {
+      "device": "pulse-dev-045",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.144
+    },
+    {
+      "device": "pulse-dev-046",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.151
+    },
+    {
+      "device": "pulse-dev-047",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.158
+    },
+    {
+      "device": "pulse-dev-048",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.165
+    },
+    {
+      "device": "pulse-dev-049",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.172
+    },
+    {
+      "device": "pulse-dev-050",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.179
+    },
+    {
+      "device": "pulse-dev-051",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.185
+    },
+    {
+      "device": "pulse-dev-052",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.191
+    },
+    {
+      "device": "pulse-dev-053",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.197
+    },
+    {
+      "device": "pulse-dev-054",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.203
+    },
+    {
+      "device": "pulse-dev-055",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.21
+    },
+    {
+      "device": "pulse-dev-056",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.216
+    },
+    {
+      "device": "pulse-dev-057",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.224
+    },
+    {
+      "device": "pulse-dev-058",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.231
+    },
+    {
+      "device": "pulse-dev-059",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.237
+    },
+    {
+      "device": "pulse-dev-060",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.244
+    },
+    {
+      "device": "pulse-dev-061",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.251
+    },
+    {
+      "device": "pulse-dev-062",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.258
+    },
+    {
+      "device": "pulse-dev-063",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.265
+    },
+    {
+      "device": "pulse-dev-064",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.271
+    },
+    {
+      "device": "pulse-dev-065",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.278
+    },
+    {
+      "device": "pulse-dev-066",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.285
+    },
+    {
+      "device": "pulse-dev-067",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.291
+    },
+    {
+      "device": "pulse-dev-068",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.298
+    },
+    {
+      "device": "pulse-dev-069",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.303
+    },
+    {
+      "device": "pulse-dev-070",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.31
+    },
+    {
+      "device": "pulse-dev-071",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.317
+    },
+    {
+      "device": "pulse-dev-072",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.325
+    },
+    {
+      "device": "pulse-dev-073",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.331
+    },
+    {
+      "device": "pulse-dev-074",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.338
+    },
+    {
+      "device": "pulse-dev-075",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.345
+    },
+    {
+      "device": "pulse-dev-076",
+      "from_seq": 15,
+      "to_seq": 20,
+      "missing": 4,
+      "at_s": 21.352
+    }
+  ],
+  "control_record": [
+    {
+      "ts": "2026-11-18T17:10:39.650Z",
+      "kind": "control",
+      "scenario": "profile",
+      "anomaly_id": "a-0001",
+      "details": {
+        "profile": "normal-10",
+        "device_count": 10,
+        "events_per_sec_per_device": 1.0
+      }
+    },
+    {
+      "ts": "2026-11-18T17:10:39.663Z",
+      "kind": "lifecycle",
+      "scenario": "normal",
+      "anomaly_id": "a-0002",
+      "details": {
+        "event": "stream_started",
+        "profile": "normal-10",
+        "data_port": 9000
+      }
+    },
+    {
+      "ts": "2026-11-18T17:10:45.599Z",
+      "kind": "control",
+      "scenario": "profile",
+      "anomaly_id": "a-0003",
+      "details": {
+        "profile": "soak-200",
+        "device_count": 200,
+        "events_per_sec_per_device": 1.0
+      }
+    }
+  ]
+}

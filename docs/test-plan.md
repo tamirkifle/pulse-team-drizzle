@@ -62,6 +62,9 @@ Draft).
 See [engine comparison](#engine-comparison).
 
 - **Pass:** a written conclusion that reports delay and throughput on both engines.
+- **Result:** met on the demo laptop, Nov 20 (REL-06-M6lat, -M6tput, -M6ok). The
+  conclusion, the numbers and the limits are in the
+  [M6 write-up](results/m6-engine-comparison.md).
 
 ### M7: measured improvement
 
@@ -78,24 +81,89 @@ Agreed on Oct 15 ([L-failures](decisions/log.md)).
 | **What** | 50 corrupt events (mixed) plus a 15 s schema change | The Flink TaskManager is killed mid-run |
 | **Detected by** | The DLQ count and reason panels | Consumer lag rises, and the live view goes stale on the health view |
 | **Impact** | Bad events are kept out of the live view, and the stream keeps flowing | The live view stops updating until Flink is back. Events keep landing in Kafka, so nothing is lost. |
-| **Recovery** | Bad events go to the DLQ. Renamed-field events are replayed after the rename is added to the validator's alias map ([ADR-0009](decisions/adr/0009-dlq-replay-path.md)). Corrupt events stay in the DLQ for inspection. | Flink restarts from its last checkpoint: no loss, and no duplicates stored |
+| **Recovery** | Bad events go to the DLQ. Renamed-field events are replayed after the rename is added to the validator's alias map ([ADR-0009](decisions/adr/0009-dlq-replay-path.md); steps in the [runbook](runbook.md#failure-drills-f1-and-f2)). Corrupt events stay in the DLQ for inspection. | Flink restarts from its last checkpoint: no loss, and no duplicates stored |
 | **Target** | Detected in ≤ 2 min; recovery steps documented and timed over 3 runs | Detected in ≤ 2 min; recovery steps documented and timed over 3 runs |
 | **Pass** | 100 % of the injected invalid events we received are in the DLQ; replayed events are stored; 0 unexplained loss | 0 unexplained loss and 0 duplicates stored, checked by reconciliation |
 
 F1 recovery time runs from the first `dlq_at` of the burst to the `stored_at` of the
 last recovered row.
 
+`make f1` and `make f2` run both scenarios 3 times and record the times
+([drills](../src/reliability-devops/drills/README.md), REL-04). The results are rows
+`REL-04-F1` and `REL-04-F2` in [benchmarks](benchmarks.md#tests), and the recovery
+steps are in the [runbook](runbook.md#failure-drills-f1-and-f2).
+
 ## Engine comparison
 
-Agreed on Oct 15 ([L-comparison](decisions/log.md)). The comparison is time-boxed.
+Agreed on Oct 15 ([L-comparison](decisions/log.md)), method agreed on Nov 10 on #20
+([L-comparison-late](decisions/log.md)). The comparison is time-boxed.
 
 - **Slice:** the 1-min average heart rate per device, computed from `valid-events`.
-- **Engines:** Flink and Spark Structured Streaming. Both read the same Kafka topic
-  from the same offsets, so the input is identical. Spark never reads the emulator.
-- **Load:** `soak-200` first, then a step load.
-- **Measures:** p50 and p95 delay, maximum sustained throughput, CPU and memory.
+- **Engines:** Flink and Spark Structured Streaming, run as three jobs (named as in
+  `ENGINES`). All read the same Kafka topic, so the input is identical. Spark never
+  reads the emulator.
+  - **Flink pipeline** (`flink-pipeline`, `thin_slice.py`) is the job as the pipeline
+    runs it, storing in `telemetry`. It does more per event: the quality rule and the
+    `device_state` and `quality_events` writes. Its numbers show what that work costs,
+    not the engine.
+  - **Spark slice** (`spark-slice`, `spark_slice.py`) upserts each event into
+    `telemetry_spark` with the pipeline's key, and `telemetry_spark_1m`, defined like
+    `telemetry_1m`, computes the minute.
+  - **Flink slice** (`flink-slice`, `flink_slice.py`) does the same work on Flink:
+    parse each event, upsert it into `telemetry_flink`, and `telemetry_flink_1m`
+    computes the minute. It uses the pipeline's parser, JDBC sink and settings. The
+    Spark slice against the Flink slice is the fair comparison.
+- **One engine at a time** (risk R5). The others are stopped, so none takes CPU from
+  the one measured.
+- **Load:** `soak-200`, the highest the emulator sends (≈143 ev/s delivered, T01). It
+  has no higher preset, so a preloaded backlog replaces the step load.
 - **Output:** a short written conclusion with the numbers. Add the numbers to
   [benchmarks](benchmarks.md).
+
+`make comparison-bench` runs all three tests 3 times each on all three engines
+([`comparison/bench.sh`](../src/processing/comparison/bench.sh)); `ENGINES` picks a
+subset, for example `ENGINES="spark-slice flink-slice"`. The Spark slice and Flink
+slice tables exist only while it runs.
+
+**How to run.**
+
+1. **Conditions.** Run with the charger connected, with nothing else running on the
+   machine but this stack, and not straight after hours of other load. On M-yiting-2,
+   runs on battery, or plugged in but after hours of continuous load, swung (Flink
+   pipeline delay windows at p95 5–10 s, against 0.53 s otherwise); other services
+   would compete for the same CPU.
+2. **A compose project of its own.** `bench.sh` starts its project from empty volumes
+   (`down -v`, then `up --build`, as `make bench --fresh` does), so every run starts
+   with the same database size and Kafka backlog and a new Flink TaskManager (one
+   left up for hours of job submits ran out of metaspace). It refuses the default
+   project, which holds the team's working data. The two projects share container
+   names and ports: bring the default stack down first (`docker compose down`; its
+   volumes stay), and back up afterwards (`COMPOSE_PROJECT_NAME=pulse-bench docker
+   compose down`, then `make up`).
+3. **A quick check, then the full run.** `COMPOSE_PROJECT_NAME=pulse-bench RUNS=1
+   MEASURE_S=60 BACKLOG_S=60 make comparison-bench` (about 25 min) shows that
+   everything runs; then `COMPOSE_PROJECT_NAME=pulse-bench make comparison-bench`
+   (about 4.5 h). Without `make` (Windows), run `bash src/processing/comparison/bench.sh`
+   with the same variables. Results go to `src/processing/comparison/results/<UTC
+   time>/`; `meta.txt` records the machine (its id from `src/tools/bench/machines.json`),
+   the project and `FLUSH_MS`.
+4. **Check the run.** The log ends with `done:` and the exit code is 0; every backlog
+   was read in full (`tput.tsv`: the Flink pipeline and the Spark slice read the same
+   row count); `correctness.tsv` has 0 in `one_side_only` and `differ` on every run;
+   the cleanup left no `telemetry_spark*` or `telemetry_flink*` table. A run that
+   fails one of these is not recorded.
+5. **Record it.** Add rows to [benchmarks](benchmarks.md) (IDs as its rules say),
+   with the machine in `meta.txt`; the docs cite the run on the demo laptop (M-tamir),
+   and a run on another laptop gets rows of its own. Commit only the results
+   directory the rows cite. Write the conclusion (the
+   **Output** above) from those rows.
+
+| Measure | Definition | Procedure |
+|---|---|---|
+| **Delay** | `stored_at − validated_at` per row: from the validator's write to `valid-events` to the row stored. This is the engine plus its database write, the store stage inside M3's delay. Report p50, p95 and max. | A fresh `soak-200` run. Wait until the engine has caught up and settled (every row stored in the last 30 s is under 10 s late), then 60 s warm-up, then a 600 s window. Rows with `validated_at` in the window count. Each engine's runs are back to back, in the order of `ENGINES` (Flink pipeline, Spark slice, Flink slice by default), so the Flink pipeline is not restarted on a backlog between its runs. |
+| **Throughput** | Rows stored per second while reading a preloaded backlog, over the middle 80 % of the backlog rows by `stored_at`. This is the most the engine can store, not the input rate. | All engines stopped, a fresh run sends for 900 s into `valid-events`. Then the Flink pipeline reads it, then the Spark slice reads the same offsets (at most 10,000 rows per micro-batch). Both must store the whole backlog. The Flink slice reads a backlog of its own, built the same way, so the Spark slice and the Flink slice read backlogs of the same length but not the same events. |
+| **Correctness** | After the aggregates are refreshed, `telemetry_1m` (the Flink pipeline) matches `telemetry_spark_1m` over the Spark slice's runs and `telemetry_flink_1m` over the Flink slice's runs, row for row: same (minute, device, activity) rows and the same values. | The Flink pipeline and the slice catch up and settle (all 3 partitions current), both aggregates are refreshed over the runs, and the last 2 minutes are left out. |
+| **Resources** | Average CPU and peak memory per container (`docker stats`, every second) | Over each delay window and each backlog read |
 
 ## Profiling method
 
@@ -109,6 +177,18 @@ Agreed on Oct 15 ([L-profiling](decisions/log.md)).
    change.
 4. **Measure.** Run the same test 3 times before and 3 times after the change.
    Report the p95 delay and the throughput.
+
+**With the bench** ([`src/tools/bench/`](../src/tools/bench/README.md)), on the demo
+laptop, in a compose project of its own, with `docker-compose.profiling.yml` on both
+sides of the pair (it loads `pg_stat_statements`):
+
+```bash
+export COMPOSE_PROJECT_NAME=pulse-bench COMPOSE_FILE=docker-compose.yml:docker-compose.profiling.yml
+make bench ARGS="soak --fresh --profile-tools --name baseline"   # steps 1 and 2
+make bench ARGS="soak --fresh --name before-1"                   # step 4: 3 before, 3 after
+```
+
+py-spy adds load, so the six measured runs leave `--profile-tools` off.
 
 ## Component tests
 
@@ -145,7 +225,7 @@ checks the `gap` record against `raw-events`: the missing seqs must be exactly i
 | T2.5 Late across a profile change | Inject `late`, then `POST /profile` within 5 s | Old-run late events land in the old run |
 | T2.6 Reset with late pending | Inject `late` with count 10, then `POST /reset` within 1 s | Held events become O7, not unexplained |
 | T2.7 Connection gap plus anomaly | Disconnect for 5 s during a `corrupt` inject | Overlapping seqs become O5, and the anomaly is reported as "not seen" |
-| T2.8 DLQ replay (F1) | Inject `corrupt` count 50 plus `schema-change`, add the rename to the alias map, run `pulsectl dlq replay` | Every renamed row becomes O8; malformed lines stay O3 (a new DLQ record each, linked by `replay_of`); a second replay re-sends nothing |
+| T2.8 DLQ replay (F1) | Inject `corrupt` count 50 plus `schema-change`, add the rename (`hr_bpm` → `heart_rate_bpm`, `spo2` → `spo2_pct`) to `src/ingestion/validator/aliases.json`, which ships empty, and wait until the validator container sees it; run `pulsectl dlq replay --run <run>` (`make dlq-replay`). Automated: `pytest tests/smoke/test_dlq_replay.py -m smoke` (ING-06); until reconciliation is built it checks O8 by its definition, a `telemetry` row with `origin = dlq_replay` | Every renamed row becomes O8; malformed lines stay O3 (a new DLQ record each, linked by `replay_of`); a second replay re-sends nothing |
 | T2.9 History under late events | `psql -U pulse -d pulse -f src/storage-serving/timescaledb/checks/late_history.sql` (rows inserted straight into `telemetry`, no emulator): events 5 s and 15 s late, a DLQ replay into a minute 10 min ago, and one 2 days ago | The 5 s and 15 s events are in their minute at once; the 10-min replay is in its minute after one run of the refresh policy; the 2-day replay is not, until a manual refresh over its range; every minute matches `telemetry`. Exit code 0 |
 
 The existing unit and contract tests (`tests/`) run in CI. CI produces no

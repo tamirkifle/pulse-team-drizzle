@@ -1,0 +1,633 @@
+{
+  "kind": "soak",
+  "name": "baseline",
+  "profile": "soak-200",
+  "minutes": 30,
+  "warmup_s": 60,
+  "fresh": true,
+  "started": "2026-11-14T11:11:05+00:00",
+  "machine": {
+    "host": "Tamirs-MacBook-Pro-3.local",
+    "cpu": "Apple M1 Pro",
+    "cores": 10,
+    "ram_bytes": 17179869184,
+    "os": "macOS 15.7.1",
+    "python": "3.14.7",
+    "docker": {
+      "cpus": 6,
+      "mem_bytes": 6212349952,
+      "engine": "29.6.1",
+      "kernel": "6.12.76-linuxkit",
+      "os": "Docker Desktop",
+      "arch": "aarch64",
+      "compose": "5.3.0"
+    },
+    "git": {
+      "sha": "4ddbfa5ee37d",
+      "dirty": false
+    },
+    "emulator_sha256": "7be2297631d3adb262199cc39a64dd45f2911689b9eebf8fa1c8481ee65522cc",
+    "id": "M-tamir"
+  },
+  "stack": {
+    "compose_project": "pulse-bench",
+    "compose_files": "docker-compose.yml:docker-compose.profiling.yml",
+    "shared_preload_libraries": "timescaledb,pg_stat_statements"
+  },
+  "run_id": "r-20261114-1111-e65105",
+  "window": {
+    "from": 1794654767.231,
+    "to": 1794656568.324,
+    "s": 1801.1
+  },
+  "stages": {
+    "rows": 301105,
+    "devices": 200,
+    "events_per_s": 167.2,
+    "ingest": {
+      "p50": 0.0,
+      "p95": 0.001,
+      "p99": 0.001,
+      "max": 0.023
+    },
+    "validate": {
+      "p50": 0.006,
+      "p95": 0.007,
+      "p99": 0.008,
+      "max": 0.061
+    },
+    "store": {
+      "p50": 0.285,
+      "p95": 0.406,
+      "p99": 0.445,
+      "max": 0.557
+    },
+    "end_to_end": {
+      "p50": 0.291,
+      "p95": 0.413,
+      "p99": 0.451,
+      "max": 0.558
+    }
+  },
+  "mem": {
+    "samples": 180,
+    "containers": {
+      "pulse-connector": {
+        "mem_max_mib": 23.5,
+        "limit_mib": 256,
+        "cpu_mean_pct": 3.2,
+        "cpu_max_pct": 9.3
+      },
+      "pulse-emulator": {
+        "mem_max_mib": 26.9,
+        "limit_mib": 256,
+        "cpu_mean_pct": 2.7,
+        "cpu_max_pct": 8.8
+      },
+      "pulse-flink-jobmanager": {
+        "mem_max_mib": 541.2,
+        "limit_mib": 896,
+        "cpu_mean_pct": 1.7,
+        "cpu_max_pct": 14.5
+      },
+      "pulse-flink-taskmanager": {
+        "mem_max_mib": 1036.3,
+        "limit_mib": 1280,
+        "cpu_mean_pct": 40.6,
+        "cpu_max_pct": 52.4
+      },
+      "pulse-grafana": {
+        "mem_max_mib": 91.0,
+        "limit_mib": 256,
+        "cpu_mean_pct": 0.2,
+        "cpu_max_pct": 2.0
+      },
+      "pulse-ingest-sink": {
+        "mem_max_mib": 27.7,
+        "limit_mib": 256,
+        "cpu_mean_pct": 0.5,
+        "cpu_max_pct": 5.9
+      },
+      "pulse-kafka": {
+        "mem_max_mib": 618.4,
+        "limit_mib": 1024,
+        "cpu_mean_pct": 20.9,
+        "cpu_max_pct": 135.1
+      },
+      "pulse-kafka-exporter": {
+        "mem_max_mib": 18.3,
+        "limit_mib": 64,
+        "cpu_mean_pct": 0.0,
+        "cpu_max_pct": 0.1
+      },
+      "pulse-prometheus": {
+        "mem_max_mib": 41.0,
+        "limit_mib": 256,
+        "cpu_mean_pct": 0.3,
+        "cpu_max_pct": 1.3
+      },
+      "pulse-timescaledb": {
+        "mem_max_mib": 173.1,
+        "limit_mib": 512,
+        "cpu_mean_pct": 5.1,
+        "cpu_max_pct": 19.7
+      },
+      "pulse-validator": {
+        "mem_max_mib": 26.4,
+        "limit_mib": 256,
+        "cpu_mean_pct": 5.5,
+        "cpu_max_pct": 13.7
+      }
+    },
+    "total_mem_max_mib": 2599.8,
+    "total_mem_mean_mib": 2328.6,
+    "target_mib": 3584.0,
+    "cgroup": {
+      "pulse-connector": {
+        "peak_mib": 32.3,
+        "limit_hits": 0,
+        "oom_kills": 0
+      },
+      "pulse-emulator": {
+        "peak_mib": 31.1,
+        "limit_hits": 0,
+        "oom_kills": 0
+      },
+      "pulse-flink-jobmanager": {
+        "peak_mib": 597.1,
+        "limit_hits": 0,
+        "oom_kills": 0
+      },
+      "pulse-flink-taskmanager": {
+        "peak_mib": 1092.1,
+        "limit_hits": 0,
+        "oom_kills": 0
+      },
+      "pulse-grafana": {
+        "peak_mib": 129.0,
+        "limit_hits": 0,
+        "oom_kills": 0
+      },
+      "pulse-ingest-sink": {
+        "peak_mib": 40.8,
+        "limit_hits": 0,
+        "oom_kills": 0
+      },
+      "pulse-kafka": {
+        "peak_mib": 932.3,
+        "limit_hits": 0,
+        "oom_kills": 0
+      },
+      "pulse-kafka-exporter": {
+        "peak_mib": 20.7,
+        "limit_hits": 0,
+        "oom_kills": 0
+      },
+      "pulse-prometheus": {
+        "peak_mib": 46.8,
+        "limit_hits": 0,
+        "oom_kills": 0
+      },
+      "pulse-timescaledb": {
+        "peak_mib": 474.5,
+        "limit_hits": 0,
+        "oom_kills": 0
+      },
+      "pulse-validator": {
+        "peak_mib": 34.7,
+        "limit_hits": 0,
+        "oom_kills": 0
+      }
+    }
+  },
+  "pg_stat_statements": [
+    {
+      "calls": 303663,
+      "total_ms": 39482.8,
+      "mean_ms": 0.13,
+      "rows": 303663,
+      "query": "INSERT INTO telemetry (source_id, run_id, device_id, seq, ts, heart_rate_bpm, spo2_pct, steps_cumulative, skin_temp_c, battery_pct, activity, is_late, origin, ingested_at, validated_at) VALUES ($1, $2"
+    },
+    {
+      "calls": 303681,
+      "total_ms": 5686.0,
+      "mean_ms": 0.019,
+      "rows": 303681,
+      "query": "INSERT INTO device_state (source_id, device_id, run_id, seq, ts, heart_rate_bpm, spo2_pct, steps_cumulative, skin_temp_c, battery_pct, activity, last_seen_at) VALUES ($1, $2, $3, $4, CAST($5 AS timest"
+    },
+    {
+      "calls": 30,
+      "total_ms": 495.3,
+      "mean_ms": 16.511,
+      "rows": 10588,
+      "query": "INSERT INTO _timescaledb_internal._materialized_hypertable_4 SELECT * FROM _timescaledb_internal._partial_view_4 AS I WHERE I.bucket >= $1 AND I.bucket < $2"
+    },
+    {
+      "calls": 30,
+      "total_ms": 8.6,
+      "mean_ms": 0.288,
+      "rows": 0,
+      "query": "DELETE FROM _timescaledb_internal._materialized_hypertable_4 AS D WHERE D.bucket >= $1 AND D.bucket < $2"
+    },
+    {
+      "calls": 181,
+      "total_ms": 2.3,
+      "mean_ms": 0.013,
+      "rows": 181,
+      "query": "SELECT $1 FROM pulse_meta.init_done"
+    },
+    {
+      "calls": 30,
+      "total_ms": 0.8,
+      "mean_ms": 0.026,
+      "rows": 30,
+      "query": "SELECT bucket FROM _timescaledb_internal._materialized_hypertable_4 AS I WHERE I.bucket >= $1 ORDER BY 1 DESC LIMIT $2"
+    },
+    {
+      "calls": 1,
+      "total_ms": 0.2,
+      "mean_ms": 0.222,
+      "rows": 1,
+      "query": "SELECT pg_stat_statements_reset()"
+    },
+    {
+      "calls": 2,
+      "total_ms": 0.2,
+      "mean_ms": 0.08,
+      "rows": 2,
+      "query": "SELECT extract($1 FROM clock_timestamp())"
+    }
+  ],
+  "flink_tasks": {
+    "KEYED PROCESS Map Sink: telemetry Map Sink: device state Map Sink: quality events #0": {
+      "busyTimeMsPerSecond": 362.9,
+      "backPressuredTimeMsPerSecond": 0.0,
+      "idleTimeMsPerSecond": 637.1
+    },
+    "Source: valid events FlatMap stream key by map operator #0": {
+      "busyTimeMsPerSecond": 121.6,
+      "backPressuredTimeMsPerSecond": 0.0,
+      "idleTimeMsPerSecond": 878.4
+    }
+  },
+  "py_spy": {
+    "connector-1": {
+      "cmdline": "python -u connector.py ",
+      "exit": 0,
+      "samples": 117,
+      "self_pct": [
+        [
+          "run (connector.py)",
+          92.3
+        ],
+        [
+          "getaddrinfo (socket.py)",
+          4.3
+        ],
+        [
+          "send_preamble (wsgiref/handlers.py)",
+          0.9
+        ],
+        [
+          "write (socketserver.py)",
+          0.9
+        ],
+        [
+          "frame (connector.py)",
+          0.9
+        ],
+        [
+          "feed (email/feedparser.py)",
+          0.9
+        ]
+      ],
+      "inclusive_pct": [
+        [
+          "<module> (connector.py)",
+          93.2
+        ],
+        [
+          "run (connector.py)",
+          93.2
+        ],
+        [
+          "main (connector.py)",
+          93.2
+        ],
+        [
+          "_bootstrap (threading.py)",
+          6.8
+        ],
+        [
+          "_bootstrap_inner (threading.py)",
+          6.8
+        ],
+        [
+          "run (threading.py)",
+          6.8
+        ],
+        [
+          "watch_loop (connector.py)",
+          4.3
+        ],
+        [
+          "request (http/client.py)",
+          4.3
+        ],
+        [
+          "_call_chain (urllib/request.py)",
+          4.3
+        ],
+        [
+          "endheaders (http/client.py)",
+          4.3
+        ],
+        [
+          "getaddrinfo (socket.py)",
+          4.3
+        ],
+        [
+          "_send_output (http/client.py)",
+          4.3
+        ]
+      ]
+    },
+    "validator-1": {
+      "cmdline": "python -u validator.py ",
+      "exit": 0,
+      "samples": 112,
+      "self_pct": [
+        [
+          "run (validator.py)",
+          76.8
+        ],
+        [
+          "handle (validator.py)",
+          3.6
+        ],
+        [
+          "iterencode (json/encoder.py)",
+          3.6
+        ],
+        [
+          "iso_ms (connector.py)",
+          2.7
+        ],
+        [
+          "evolve (jsonschema/validators.py)",
+          1.8
+        ],
+        [
+          "epoch_of (pulse_metrics.py)",
+          1.8
+        ],
+        [
+          "inc (prometheus_client/metrics.py)",
+          0.9
+        ],
+        [
+          "is_type (jsonschema/_types.py)",
+          0.9
+        ],
+        [
+          "<genexpr> (jsonschema/_keywords.py)",
+          0.9
+        ],
+        [
+          "descend (jsonschema/validators.py)",
+          0.9
+        ],
+        [
+          "labels (prometheus_client/metrics.py)",
+          0.9
+        ],
+        [
+          "create_resource (referencing/_core.py)",
+          0.9
+        ]
+      ],
+      "inclusive_pct": [
+        [
+          "main (validator.py)",
+          95.5
+        ],
+        [
+          "run (validator.py)",
+          95.5
+        ],
+        [
+          "<module> (validator.py)",
+          95.5
+        ],
+        [
+          "handle (validator.py)",
+          15.2
+        ],
+        [
+          "observe_delay (pulse_metrics.py)",
+          4.5
+        ],
+        [
+          "iterencode (json/encoder.py)",
+          3.6
+        ],
+        [
+          "descend (jsonschema/validators.py)",
+          3.6
+        ],
+        [
+          "iter_errors (jsonschema/validators.py)",
+          3.6
+        ],
+        [
+          "check (validator.py)",
+          3.6
+        ],
+        [
+          "is_set (threading.py)",
+          3.6
+        ],
+        [
+          "encode (json/encoder.py)",
+          2.7
+        ],
+        [
+          "properties (jsonschema/_keywords.py)",
+          2.7
+        ]
+      ]
+    },
+    "ingest-sink-1": {
+      "cmdline": "python -u ingest_sink.py ",
+      "exit": 0,
+      "samples": 15,
+      "self_pct": [
+        [
+          "run (ingest_sink.py)",
+          93.3
+        ],
+        [
+          "setup_environ (wsgiref/handlers.py)",
+          6.7
+        ]
+      ],
+      "inclusive_pct": [
+        [
+          "<module> (ingest_sink.py)",
+          93.3
+        ],
+        [
+          "run (ingest_sink.py)",
+          93.3
+        ],
+        [
+          "main (ingest_sink.py)",
+          93.3
+        ],
+        [
+          "handle (wsgiref/simple_server.py)",
+          6.7
+        ],
+        [
+          "finish_request (socketserver.py)",
+          6.7
+        ],
+        [
+          "_bootstrap (threading.py)",
+          6.7
+        ],
+        [
+          "run (threading.py)",
+          6.7
+        ],
+        [
+          "run (wsgiref/handlers.py)",
+          6.7
+        ],
+        [
+          "process_request_thread (socketserver.py)",
+          6.7
+        ],
+        [
+          "__init__ (socketserver.py)",
+          6.7
+        ],
+        [
+          "_bootstrap_inner (threading.py)",
+          6.7
+        ],
+        [
+          "setup_environ (wsgiref/handlers.py)",
+          6.7
+        ]
+      ]
+    },
+    "flink-taskmanager-739": {
+      "cmdline": "python -m pyflink.fn_execution.beam.beam_boot --id=1-1 --provision_endpoint=localhost:37189 ",
+      "exit": 0,
+      "samples": 37615,
+      "self_pct": [
+        [
+          "channel_spin (grpc/_channel.py)",
+          62.1
+        ],
+        [
+          "run (threading.py)",
+          31.1
+        ],
+        [
+          "_wait_for_tstate_lock (threading.py)",
+          3.3
+        ],
+        [
+          "__iter_modules_globals (objsize.py)",
+          0.8
+        ],
+        [
+          "traverse_bfs (objsize.py)",
+          0.5
+        ],
+        [
+          "_next (grpc/_channel.py)",
+          0.4
+        ],
+        [
+          "consume_request_iterator (grpc/_channel.py)",
+          0.3
+        ],
+        [
+          "process_encoded (apache_beam/runners/worker/bundle_processor.py)",
+          0.2
+        ],
+        [
+          "notify (threading.py)",
+          0.1
+        ],
+        [
+          "__enter__ (threading.py)",
+          0.1
+        ],
+        [
+          "get_deep_size (objsize.py)",
+          0.0
+        ],
+        [
+          "process_bundle (apache_beam/runners/worker/bundle_processor.py)",
+          0.0
+        ]
+      ],
+      "inclusive_pct": [
+        [
+          "_bootstrap (threading.py)",
+          99.6
+        ],
+        [
+          "_bootstrap_inner (threading.py)",
+          99.6
+        ],
+        [
+          "run (threading.py)",
+          94.4
+        ],
+        [
+          "channel_spin (grpc/_channel.py)",
+          62.3
+        ],
+        [
+          "do_instruction (apache_beam/runners/worker/sdk_worker.py)",
+          5.2
+        ],
+        [
+          "_execute (apache_beam/runners/worker/sdk_worker.py)",
+          5.2
+        ],
+        [
+          "process_bundle (apache_beam/runners/worker/sdk_worker.py)",
+          5.2
+        ],
+        [
+          "<lambda> (apache_beam/runners/worker/sdk_worker.py)",
+          5.2
+        ],
+        [
+          "run (apache_beam/utils/thread_pool_executor.py)",
+          5.2
+        ],
+        [
+          "task (apache_beam/runners/worker/sdk_worker.py)",
+          5.2
+        ],
+        [
+          "process_bundle (apache_beam/runners/worker/bundle_processor.py)",
+          5.1
+        ],
+        [
+          "stop (apache_beam/runners/worker/statesampler.py)",
+          3.3
+        ]
+      ]
+    }
+  },
+  "py_spy_s": 60,
+  "py_spy_rate_hz": 100
+}

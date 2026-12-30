@@ -1,0 +1,6 @@
+date        2026-11-20T12:11:29Z
+commit      9784d67 
+profile     soak-200; runs 3; warm-up 60 s; window 600 s; backlog 900 s; Spark max offsets 10000
+machine     M-tamir; host Tamirs-MacBook-Pro-3.local; Docker engine 29.6.1, VM 6 CPU, 6212349952 bytes; emulator sha256 7be2297631d3adb262199cc39a64dd45f2911689b9eebf8fa1c8481ee65522cc
+project     pulse-bench, started fresh (down -v, then up --build)
+flush_ms    200
